@@ -6,7 +6,7 @@ genai.configure(api_key=settings.GEMINI_API_KEY)
 def get_ai_response(user_message: str, conversation_history: list = None) -> str:
     """Gemini API로 응답 생성 (일반)"""
     try:
-        model = genai.GenerativeModel('gemini-2.5-pro')
+        model = genai.GenerativeModel('gemini-2.5-flash')
         
         context = ""
         
@@ -27,7 +27,7 @@ def get_ai_response(user_message: str, conversation_history: list = None) -> str
 def get_ai_response_stream(user_message: str, conversation_history: list = None):
     """Gemini API 스트리밍 응답"""
     try:
-        model = genai.GenerativeModel('gemini-2.5-pro')
+        model = genai.GenerativeModel('gemini-2.5-flash')
         
         context = ""
         
