@@ -10,6 +10,7 @@ import ReactMarkdown from 'react-markdown';
 import remarkMath from 'remark-math';
 import rehypeKatex from 'rehype-katex';
 import 'katex/dist/katex.min.css';
+import Storage from './Storage';
 
 export default function CircuitAnalysisChatbot() {
   const [messages, setMessages] = useState([]);
@@ -24,6 +25,7 @@ export default function CircuitAnalysisChatbot() {
   const [uploadedFiles, setUploadedFiles] = useState([]);
   const [isGenerating, setIsGenerating] = useState(false);
   const textareaRef = React.useRef(null);
+  const [storageOpen, setStorageOpen] = useState(false);
 
   const [showChatHistory, setShowChatHistory] = useState(() => {
   const saved = localStorage.getItem('showChatHistory');
@@ -39,12 +41,42 @@ export default function CircuitAnalysisChatbot() {
     try {
       const response = await getChatRooms();
       if (response.success) {
-        const formattedChats = response.data.map(room => ({
-          id: room.id,
-          title: room.name || '새 채팅',  // 빈 문자열이면 "새 채팅" 표시
-          preview: room.description || '',
-          createdAt: room.created_at,
-          messages: []
+        const formattedChats = await Promise.all(response.data.map(async room => {
+          let preview = '';
+          try {
+            const messagesResponse = await getMessages(room.id);
+            if (messagesResponse.success && messagesResponse.data.length > 0) {
+              const firstUserMessage = messagesResponse.data.find(msg => msg.role === 'user');
+              if (firstUserMessage) {
+                let content = firstUserMessage.content;
+                
+                // 파일명 추출
+                let filePrefix = '';
+                if (content.includes('[첨부된 파일]')) {
+                  const fileMatches = content.match(/- (.+?):/g);
+                  if (fileMatches) {
+                    const fileNames = fileMatches.map(match => 
+                      match.replace('- ', '').replace(':', '').trim()
+                    ).join(', ');
+                    filePrefix = ` 📎 ${fileNames}`;
+                  }
+                  content = content.split('[첨부된 파일]')[0].trim();
+                }
+                
+                preview = content + filePrefix;
+              }
+            }
+          } catch (error) {
+            console.error('미리보기 로드 실패:', error);
+          }
+          
+          return {
+            id: room.id,
+            title: room.name || '새 채팅',
+            preview: preview.slice(0, 80) || '채팅을 시작해보세요',  // 기본값 추가
+            createdAt: room.created_at,
+            messages: []
+          };
         }));
         setChatHistory(formattedChats);
       }
@@ -52,20 +84,6 @@ export default function CircuitAnalysisChatbot() {
       console.error('채팅방 목록 로드 실패:', error);
     }
   };
-
-  // 메시지 변경 시 채팅 목록 업데이트
-  useEffect(() => {
-    if (currentChatId && messages.length > 0) {
-      setChatHistory(prev => 
-        prev.map(chat => 
-          chat.id === currentChatId 
-            ? { ...chat, messages, preview: messages[0]?.text.slice(0, 50) || '' }
-            : chat
-        )
-      );
-    }
-  }, [messages, currentChatId]);
-
   
   const handleSendMessage = async () => {
     if (!inputValue.trim()) return;
@@ -148,13 +166,22 @@ export default function CircuitAnalysisChatbot() {
         )
       );
       
+      // 첫 메시지인 경우 제목 생성 (파일 정보 제외)
       if (messages.length === 0) {
         const newTitle = userMessage.slice(0, 30) + (userMessage.length > 30 ? '...' : '');
+        
+        // 미리보기 생성 (파일명 포함)
+        let previewText = userMessage;
+        if (uploadedFiles.length > 0) {
+          const fileList = uploadedFiles.map(f => f.name).join(', ');
+          previewText = `📎 ${fileList} - ${userMessage}`;
+        }
+        
         await updateChatRoomName(chatId, newTitle);
         setChatHistory(prev => 
           prev.map(chat => 
             chat.id === chatId 
-              ? { ...chat, title: newTitle, preview: userMessage.slice(0, 50) }
+              ? { ...chat, title: newTitle, preview: previewText.slice(0, 50) }
               : chat
           )
         );
@@ -285,20 +312,22 @@ export default function CircuitAnalysisChatbot() {
 
   const handleNewChat = async () => {
     try {
-      const response = await createChatRoom('', '');  // 빈 문자열로 생성
+      const response = await createChatRoom('', '');
       
       if (response.success) {
         const newChat = {
           id: response.data.id,
-          title: '새 채팅',  // UI에만 표시
+          title: '새 채팅',
           preview: '',
           createdAt: response.data.created_at,
           messages: []
         };
         
-        setChatHistory(prev => [newChat, ...prev]);
-        setCurrentChatId(newChat.id);
+        // 순서 중요: 먼저 상태 초기화
         setMessages([]);
+        setUploadedFiles([]);
+        setCurrentChatId(newChat.id);
+        setChatHistory(prev => [newChat, ...prev]);
         setShowChatHistory(true);
       }
     } catch (error) {
@@ -462,7 +491,7 @@ export default function CircuitAnalysisChatbot() {
             <span>Code</span>
           </button>
           
-          <button className="menu-item">
+          <button className="menu-item" onClick={() => setStorageOpen(true)}>
             <Library className="menu-icon" />
             <span>저장소</span>
           </button>
@@ -658,6 +687,14 @@ export default function CircuitAnalysisChatbot() {
         isOpen={loginModalOpen} 
         onClose={() => setLoginModalOpen(false)} 
       />
+
+      {/* 저장소 */}
+      {storageOpen && (
+        <Storage 
+          onSelectChat={handleSelectChat}
+          onClose={() => setStorageOpen(false)}
+        />
+      )}
     </div>
   );
 }

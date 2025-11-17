@@ -49,10 +49,56 @@ async def update_room(room_id: str, request: UpdateRoomRequest):
 @router.delete("/rooms/{room_id}")
 async def delete_room(room_id: str):
     supabase = get_supabase()
-    response = supabase.table("chat_rooms").delete().eq("id", room_id).execute()
-    if not response.data:
-        raise HTTPException(status_code=404, detail="채팅방을 찾을 수 없습니다")
-    return {"success": True, "message": "채팅방이 삭제되었습니다"}
+    
+    try:
+        # 1. 해당 채팅방의 파일 목록 조회
+        try:
+            files_response = supabase.table('uploaded_files')\
+                .select('*')\
+                .eq('room_id', room_id)\
+                .execute()
+            
+            # 2. Storage에서 파일 삭제
+            if files_response.data:
+                file_paths = []
+                for file in files_response.data:
+                    file_path = file.get('file_path')
+                    if file_path:
+                        file_paths.append(file_path)
+                
+                if file_paths:
+                    try:
+                        supabase.storage.from_('circuit-files').remove(file_paths)
+                        print(f"✅ Storage에서 {len(file_paths)}개 파일 삭제됨")
+                    except Exception as storage_error:
+                        print(f"⚠️ Storage 파일 삭제 실패 (무시): {storage_error}")
+            
+            # 3. DB에서 파일 레코드 삭제
+            supabase.table('uploaded_files').delete().eq('room_id', room_id).execute()
+            print(f"✅ DB에서 파일 레코드 삭제됨")
+        except Exception as file_error:
+            print(f"⚠️ 파일 삭제 중 오류 (무시하고 계속): {file_error}")
+        
+        # 4. 메시지 삭제
+        supabase.table('chat_messages').delete().eq('room_id', room_id).execute()
+        print(f"✅ 메시지 삭제됨")
+        
+        # 5. 채팅방 삭제
+        response = supabase.table("chat_rooms").delete().eq("id", room_id).execute()
+        print(f"✅ 채팅방 삭제됨")
+        
+        if not response.data:
+            raise HTTPException(status_code=404, detail="채팅방을 찾을 수 없습니다")
+        
+        return {"success": True, "message": "채팅방과 파일이 삭제되었습니다"}
+    
+    except HTTPException:
+        raise
+    except Exception as e:
+        print(f"❌ 채팅방 삭제 오류: {e}")
+        import traceback
+        traceback.print_exc()
+        raise HTTPException(status_code=500, detail=str(e))
 
 # 메시지 전송 (스트리밍) - 파일 읽기 포함
 @router.post("/message/stream")

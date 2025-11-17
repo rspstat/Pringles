@@ -25,17 +25,30 @@ export default function ChatHistory({ chats, onSelectChat, onDeleteChat, current
       older: []
     };
 
-    chats.forEach(chat => {
-      const date = new Date(chat.createdAt);
-      const now = new Date();
-      const diff = now - date;
-      const days = Math.floor(diff / (1000 * 60 * 60 * 24));
+    const now = new Date();
+    const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+    const yesterday = new Date(today);
+    yesterday.setDate(yesterday.getDate() - 1);
+    const weekAgo = new Date(today);
+    weekAgo.setDate(weekAgo.getDate() - 7);
+    const monthAgo = new Date(today);
+    monthAgo.setDate(monthAgo.getDate() - 30);
 
-      if (days === 0) groups.today.push(chat);
-      else if (days === 1) groups.yesterday.push(chat);
-      else if (days < 7) groups.week.push(chat);
-      else if (days < 30) groups.month.push(chat);
-      else groups.older.push(chat);
+    chats.forEach(chat => {
+      const chatDate = new Date(chat.createdAt);
+      const chatDay = new Date(chatDate.getFullYear(), chatDate.getMonth(), chatDate.getDate());
+
+      if (chatDay.getTime() === today.getTime()) {
+        groups.today.push(chat);
+      } else if (chatDay.getTime() === yesterday.getTime()) {
+        groups.yesterday.push(chat);
+      } else if (chatDay >= weekAgo) {
+        groups.week.push(chat);
+      } else if (chatDay >= monthAgo) {
+        groups.month.push(chat);
+      } else {
+        groups.older.push(chat);
+      }
     });
 
     return groups;

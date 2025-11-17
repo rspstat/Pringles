@@ -199,3 +199,38 @@ export const updateChatRoomName = async (roomId, name) => {
     throw error;
   }
 };
+
+// 저장소 파일 조회
+export const getStorageFiles = async () => {
+  try {
+    const response = await fetch(`${API_BASE_URL}/storage/files`);
+    return await response.json();
+  } catch (error) {
+    console.error('파일 목록 조회 실패:', error);
+    return { success: false, error: error.message, data: [] };
+  }
+};
+
+// 파일 내용 조회
+export const getFileContent = async (fileId) => {  // filePath → fileId
+  try {
+    const response = await fetch(`${API_BASE_URL}/storage/files/${fileId}/content`);
+    return await response.json();
+  } catch (error) {
+    console.error('파일 내용 조회 실패:', error);
+    return { success: false, error: error.message };
+  }
+};
+
+// 파일 삭제
+export const deleteStorageFile = async (fileId) => {  // filePath → fileId
+  try {
+    const response = await fetch(`${API_BASE_URL}/storage/files/${fileId}`, {
+      method: 'DELETE'
+    });
+    return await response.json();
+  } catch (error) {
+    console.error('파일 삭제 실패:', error);
+    return { success: false, error: error.message };
+  }
+};

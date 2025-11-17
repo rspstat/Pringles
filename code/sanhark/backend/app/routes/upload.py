@@ -13,7 +13,7 @@ async def upload_file(
     room_id: str = Form(...),
     file: UploadFile = File(...)
 ):
-    """파일 업로드 - Supabase Storage + DB 저장"""
+    """파일 업로드 - Supabase Storage + DB 저장 (텍스트 파일 내용 포함)"""
     try:
         supabase = get_supabase()
         
@@ -42,7 +42,18 @@ async def upload_file(
         # 4. Public URL 생성
         public_url = supabase.storage.from_("circuit-files").get_public_url(storage_path)
         
-        # 5. DB에 메타데이터 저장
+        # 5. 텍스트 파일이면 내용도 추출
+        file_text_content = None
+        if file.content_type and file.content_type.startswith('text/'):
+            try:
+                file_text_content = file_content.decode('utf-8')
+            except UnicodeDecodeError:
+                try:
+                    file_text_content = file_content.decode('cp949')
+                except:
+                    file_text_content = None
+        
+        # 6. DB에 메타데이터 저장 (파일 내용 포함)
         file_data = {
             "room_id": room_id,
             "file_name": file.filename,
@@ -51,6 +62,11 @@ async def upload_file(
             "file_type": file.content_type or "application/octet-stream",
             "storage_url": public_url
         }
+        
+        # 텍스트 내용이 있으면 추가
+        if file_text_content is not None:
+            file_data["file_content"] = file_text_content
+        
         db_response = supabase.table("uploaded_files").insert(file_data).execute()
         
         return {
@@ -66,6 +82,9 @@ async def upload_file(
     except HTTPException:
         raise
     except Exception as e:
+        print(f"업로드 실패: {e}")
+        import traceback
+        traceback.print_exc()
         raise HTTPException(status_code=500, detail=f"업로드 실패: {str(e)}")
 
 @router.get("/room/{room_id}")
