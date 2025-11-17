@@ -100,16 +100,30 @@ async def delete_room(room_id: str):
         traceback.print_exc()
         raise HTTPException(status_code=500, detail=str(e))
 
-# 메시지 전송 (스트리밍) - 파일 읽기 포함
+# 메시지 전송 (스트리밍) - 파일 읽기 + 분석 결과 포함
 @router.post("/message/stream")
 async def send_message_stream(request: ChatRequest):
     supabase = get_supabase()
+    
+    # 🆕 첨부 파일 ID 추출
+    attached_file_ids = []
+    if "[첨부된 파일]" in request.message:
+        # 메시지에서 URL 추출하여 파일 ID 찾기
+        files_response = supabase.table('uploaded_files')\
+            .select('id, storage_url')\
+            .eq('room_id', request.room_id)\
+            .execute()
+        
+        for file_record in files_response.data:
+            if file_record['storage_url'] in request.message:
+                attached_file_ids.append(file_record['id'])
     
     # 사용자 메시지 저장
     user_msg = {
         "room_id": request.room_id,
         "role": "user",
-        "content": request.message
+        "content": request.message,
+        "attached_file_ids": attached_file_ids  # 🆕
     }
     supabase.table("chat_messages").insert(user_msg).execute()
     
@@ -129,8 +143,34 @@ async def send_message_stream(request: ChatRequest):
     message_with_content = request.message
     print(f"원본 메시지: {request.message}")
 
+    # 🆕 분석 결과 가져오기
+    analysis_summary = ""
     if "[첨부된 파일]" in request.message:
-        # URL 패턴 추출
+        # 채팅방의 파일 목록 조회
+        files_response = supabase.table('uploaded_files')\
+            .select('*')\
+            .eq('room_id', request.room_id)\
+            .order('uploaded_at', desc=True)\
+            .execute()
+        
+        if files_response.data:
+            # 가장 최근 파일의 분석 결과 확인
+            for file_record in files_response.data:
+                analysis_json = file_record.get('analysis_result')
+                if analysis_json:
+                    try:
+                        import json
+                        analysis_data = json.loads(analysis_json) if isinstance(analysis_json, str) else analysis_json
+                        
+                        # 분석 결과를 AI용 텍스트로 포맷팅
+                        from app.services.circuit_analyzer import format_analysis_for_ai
+                        analysis_text = format_analysis_for_ai(analysis_data)
+                        analysis_summary += f"\n\n{analysis_text}\n"
+                        print(f"📊 분석 결과 추가됨: {file_record.get('file_name')}")
+                    except Exception as e:
+                        print(f"분석 결과 파싱 오류: {e}")
+        
+        # URL 패턴 추출 및 파일 내용 읽기
         urls = re.findall(r'https?://[^\s]+', request.message)
         print(f"추출된 URLs: {urls}")
         
@@ -140,10 +180,9 @@ async def send_message_stream(request: ChatRequest):
                 
                 # Supabase Storage URL에서 파일 경로 추출
                 if 'circuit-files' in url:
-                    # URL에서 파일 경로 추출
                     path_parts = url.split('/circuit-files/')
                     if len(path_parts) > 1:
-                        file_path = path_parts[1].split('?')[0]  # 쿼리 파라미터 제거
+                        file_path = path_parts[1].split('?')[0]
                         print(f"파일 경로: {file_path}")
                         
                         # Supabase Storage에서 직접 다운로드
@@ -178,7 +217,11 @@ async def send_message_stream(request: ChatRequest):
             except Exception as e:
                 print(f"파일 읽기 실패: {e}")
 
-    print(f"AI에게 전달되는 메시지: {message_with_content[:200]}")
+    # 🆕 분석 결과를 메시지에 추가
+    if analysis_summary:
+        message_with_content = analysis_summary + "\n\n사용자 질문: " + message_with_content
+
+    print(f"AI에게 전달되는 메시지: {message_with_content[:500]}")
 
     # 스트리밍 응답 생성
     async def stream_response():
@@ -191,7 +234,8 @@ async def send_message_stream(request: ChatRequest):
         ai_msg = {
             "room_id": request.room_id,
             "role": "assistant",
-            "content": full_response
+            "content": full_response,
+            "attached_file_ids": attached_file_ids  # 🆕 AI 메시지에도 연결
         }
         supabase.table("chat_messages").insert(ai_msg).execute()
         yield f"data: {json.dumps({'done': True})}\n\n"

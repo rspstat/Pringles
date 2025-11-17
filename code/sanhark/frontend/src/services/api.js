@@ -156,7 +156,7 @@ export const getRoomFiles = async (roomId) => {
     return await response.json();
   } catch (error) {
     console.error('파일 목록 조회 에러:', error);
-    throw error;
+    return { success: false, data: [] };
   }
 };
 

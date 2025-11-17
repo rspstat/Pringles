@@ -5,6 +5,7 @@ from app.database.supabase_db import get_supabase
 import os
 from datetime import datetime
 import uuid
+import json
 
 router = APIRouter(prefix="/upload", tags=["upload"])
 
@@ -13,7 +14,7 @@ async def upload_file(
     room_id: str = Form(...),
     file: UploadFile = File(...)
 ):
-    """파일 업로드 - Supabase Storage + DB 저장 (텍스트 파일 내용 포함)"""
+    """파일 업로드 - Supabase Storage + DB 저장 + 회로 분석"""
     try:
         supabase = get_supabase()
         
@@ -53,7 +54,38 @@ async def upload_file(
                 except:
                     file_text_content = None
         
-        # 6. DB에 메타데이터 저장 (파일 내용 포함)
+        # 🆕 6. 회로 파일이면 자동 분석 실행
+        analysis_result = None
+        if file_extension.lower() in ['.sch', '.brd']:
+            try:
+                from app.services.circuit_analyzer import analyze_circuit_file
+                
+                # 파일 내용을 텍스트로 변환
+                if file_text_content is None:
+                    try:
+                        file_text_content = file_content.decode('utf-8')
+                    except:
+                        try:
+                            file_text_content = file_content.decode('latin-1')
+                        except:
+                            file_text_content = None
+                
+                if file_text_content:
+                    analysis_result = analyze_circuit_file(
+                        file_text_content, 
+                        file_extension, 
+                        file.filename
+                    )
+                    print(f"✅ 회로 분석 완료: {file.filename}")
+                    print(f"   상태: {analysis_result.get('summary', {}).get('status', 'unknown')}")
+                    print(f"   오류: {analysis_result.get('summary', {}).get('error_count', 0)}개")
+                    print(f"   경고: {analysis_result.get('summary', {}).get('warning_count', 0)}개")
+            except Exception as analysis_error:
+                print(f"⚠️ 회로 분석 실패 (무시): {analysis_error}")
+                import traceback
+                traceback.print_exc()
+        
+        # 7. DB에 메타데이터 저장
         file_data = {
             "room_id": room_id,
             "file_name": file.filename,
@@ -67,17 +99,37 @@ async def upload_file(
         if file_text_content is not None:
             file_data["file_content"] = file_text_content
         
+        # 🆕 분석 결과가 있으면 JSON으로 저장
+        if analysis_result and analysis_result.get("success"):
+            file_data["analysis_result"] = json.dumps(analysis_result, ensure_ascii=False)
+            file_data["has_errors"] = analysis_result.get("summary", {}).get("error_count", 0) > 0
+            file_data["error_count"] = analysis_result.get("summary", {}).get("error_count", 0)
+            file_data["warning_count"] = analysis_result.get("summary", {}).get("warning_count", 0)
+        
         db_response = supabase.table("uploaded_files").insert(file_data).execute()
+        
+        # 8. 응답 생성
+        response_data = {
+            "id": db_response.data[0]["id"],
+            "filename": file.filename,
+            "file_size": file_size,
+            "url": public_url
+        }
+        
+        # 🆕 분석 결과 요약 추가
+        if analysis_result and analysis_result.get("success"):
+            response_data["analysis"] = {
+                "success": True,
+                "status": analysis_result.get("summary", {}).get("status"),
+                "error_count": analysis_result.get("summary", {}).get("error_count", 0),
+                "warning_count": analysis_result.get("summary", {}).get("warning_count", 0),
+                "total_components": analysis_result.get("summary", {}).get("total_components", 0)
+            }
         
         return {
             "success": True,
-            "message": "파일 업로드 성공",
-            "data": {
-                "id": db_response.data[0]["id"],
-                "filename": file.filename,
-                "file_size": file_size,
-                "url": public_url
-            }
+            "message": "파일 업로드 및 분석 완료" if analysis_result else "파일 업로드 성공",
+            "data": response_data
         }
     except HTTPException:
         raise

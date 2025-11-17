@@ -1,0 +1,196 @@
+import React from 'react';
+import { AlertCircle, CheckCircle, AlertTriangle, Info, X } from 'lucide-react';
+import './AnalysisDashboard.css';
+
+export default function AnalysisDashboard({ analysisData, onClose }) {
+  if (!analysisData || !analysisData.success) {
+    return null;
+  }
+
+  const { summary, validation, bom, parsed_data } = analysisData;
+  const status = summary?.status || 'unknown';
+
+  const getStatusIcon = () => {
+    switch (status) {
+      case 'good':
+        return <CheckCircle className="status-icon good" size={48} />;
+      case 'caution':
+      case 'warning':
+        return <AlertTriangle className="status-icon warning" size={48} />;
+      case 'error':
+        return <AlertCircle className="status-icon error" size={48} />;
+      default:
+        return <Info className="status-icon" size={48} />;
+    }
+  };
+
+  const getStatusText = () => {
+    switch (status) {
+      case 'good':
+        return '✅ 회로가 정상입니다';
+      case 'caution':
+        return '⚠️ 일부 주의사항이 있습니다';
+      case 'warning':
+        return '⚠️ 경고가 발견되었습니다';
+      case 'error':
+        return '🚨 오류가 발견되었습니다';
+      default:
+        return '분석 완료';
+    }
+  };
+
+  const errors = validation?.errors || [];
+  const warnings = validation?.warnings || [];
+  const info = validation?.info || [];
+  const stats = parsed_data?.statistics || {};
+
+  return (
+    <div className="dashboard-overlay" onClick={onClose}>
+      <div className="dashboard-container" onClick={(e) => e.stopPropagation()}>
+        <div className="dashboard-header">
+          <h2>회로 분석 결과</h2>
+          <button className="close-btn" onClick={onClose}>
+            <X size={24} />
+          </button>
+        </div>
+
+        <div className="dashboard-content">
+          {/* 전체 상태 */}
+          <div className="status-card">
+            {getStatusIcon()}
+            <div className="status-info">
+              <h3>{getStatusText()}</h3>
+              <div className="status-summary">
+                <span className="stat-item">
+                  <strong>{summary?.total_components || 0}</strong> 부품
+                </span>
+                <span className="stat-item error">
+                  <strong>{summary?.error_count || 0}</strong> 오류
+                </span>
+                <span className="stat-item warning">
+                  <strong>{summary?.warning_count || 0}</strong> 경고
+                </span>
+              </div>
+            </div>
+          </div>
+
+          {/* 통계 */}
+          {stats.component_types && (
+            <div className="stats-card">
+              <h4>📊 부품 구성</h4>
+              <div className="component-list">
+                {Object.entries(stats.component_types).map(([type, count]) => (
+                  <div key={type} className="component-item">
+                    <span className="component-type">{type}</span>
+                    <span className="component-count">{count}개</span>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {/* 오류 */}
+          {errors.length > 0 && (
+            <div className="issues-card error-card">
+              <h4>
+                <AlertCircle size={20} />
+                오류 ({errors.length}개)
+              </h4>
+              <div className="issues-list">
+                {errors.map((error, idx) => (
+                  <div key={idx} className="issue-item">
+                    <div className="issue-header">
+                      <span className="issue-location">{error.location}</span>
+                      <span className="issue-title">{error.title}</span>
+                    </div>
+                    <p className="issue-message">{error.message}</p>
+                    <p className="issue-suggestion">💡 {error.suggestion}</p>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {/* 경고 */}
+          {warnings.length > 0 && (
+            <div className="issues-card warning-card">
+              <h4>
+                <AlertTriangle size={20} />
+                경고 ({warnings.length}개)
+              </h4>
+              <div className="issues-list">
+                {warnings.map((warning, idx) => (
+                  <div key={idx} className="issue-item">
+                    <div className="issue-header">
+                      <span className="issue-location">{warning.location}</span>
+                      <span className="issue-title">{warning.title}</span>
+                    </div>
+                    <p className="issue-message">{warning.message}</p>
+                    <p className="issue-suggestion">💡 {warning.suggestion}</p>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {/* 정보 */}
+          {info.length > 0 && (
+            <div className="issues-card info-card">
+              <h4>
+                <Info size={20} />
+                권장사항 ({info.length}개)
+              </h4>
+              <div className="issues-list">
+                {info.map((item, idx) => (
+                  <div key={idx} className="issue-item">
+                    <div className="issue-header">
+                      <span className="issue-title">{item.title}</span>
+                    </div>
+                    <p className="issue-message">{item.message}</p>
+                    <p className="issue-suggestion">💡 {item.suggestion}</p>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {/* BOM */}
+          {bom && bom.items && bom.items.length > 0 && (
+            <div className="bom-card">
+              <h4>📋 BOM (Bill of Materials)</h4>
+              <div className="bom-summary">
+                <span>고유 부품: {bom.total_unique}개</span>
+                <span>총 수량: {bom.total_quantity}개</span>
+              </div>
+              <table className="bom-table">
+                <thead>
+                  <tr>
+                    <th>Designator</th>
+                    <th>Type</th>
+                    <th>Value</th>
+                    <th>Package</th>
+                    <th>Qty</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {bom.items.slice(0, 10).map((item, idx) => (
+                    <tr key={idx}>
+                      <td>{item.designators}</td>
+                      <td>{item.type}</td>
+                      <td>{item.value}</td>
+                      <td>{item.package}</td>
+                      <td>{item.quantity}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+              {bom.items.length > 10 && (
+                <p className="bom-more">... 외 {bom.items.length - 10}개 항목</p>
+              )}
+            </div>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}

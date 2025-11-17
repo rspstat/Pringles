@@ -1,9 +1,9 @@
 import React, { useState, useEffect } from 'react';
-import { MessageSquare, Search, Library, Code, Zap, Menu, Send, Mic, Paperclip, ChevronRight, ChevronDown } from 'lucide-react';
+import { MessageSquare, Search, Library, Code, Zap, Menu, Send, Mic, Paperclip, ChevronRight, ChevronDown, FileText } from 'lucide-react';
 import './CircuitAnalysisChatbot.css';
 import LoginModal from './LoginModal';
 import ChatHistory from './ChatHistory';
-import { createChatRoom, getChatRooms, sendMessage, getMessages, deleteChatRoom, updateChatRoomName } from '../services/api';
+import { createChatRoom, getChatRooms, sendMessage, getMessages, deleteChatRoom, updateChatRoomName, getRoomFiles } from '../services/api';
 import { sendMessageStream } from '../services/api';
 import { uploadFile } from '../services/api';
 import ReactMarkdown from 'react-markdown';
@@ -11,10 +11,11 @@ import remarkMath from 'remark-math';
 import rehypeKatex from 'rehype-katex';
 import 'katex/dist/katex.min.css';
 import Storage from './Storage';
+import AnalysisDashboard from './AnalysisDashboard';
 
 export default function CircuitAnalysisChatbot() {
   const [messages, setMessages] = useState([]);
-  const [inputValue, setInputValue] = useState('');
+  const [inputMessage, setInputMessage] = useState('');
   const [sidebarOpen, setSidebarOpen] = useState(true);
   const [loginModalOpen, setLoginModalOpen] = useState(false);
   const [currentChatId, setCurrentChatId] = useState(null);
@@ -26,10 +27,12 @@ export default function CircuitAnalysisChatbot() {
   const [isGenerating, setIsGenerating] = useState(false);
   const textareaRef = React.useRef(null);
   const [storageOpen, setStorageOpen] = useState(false);
+  const [analysisData, setAnalysisData] = useState(null);
+  const [showAnalysis, setShowAnalysis] = useState(false);
 
   const [showChatHistory, setShowChatHistory] = useState(() => {
-  const saved = localStorage.getItem('showChatHistory');
-    return saved !== null ? JSON.parse(saved) : true; // 기본값 true
+    const saved = localStorage.getItem('showChatHistory');
+    return saved !== null ? JSON.parse(saved) : true;
   });
   const [chatHistory, setChatHistory] = useState([]);
 
@@ -50,7 +53,6 @@ export default function CircuitAnalysisChatbot() {
               if (firstUserMessage) {
                 let content = firstUserMessage.content;
                 
-                // 파일명 추출
                 let filePrefix = '';
                 if (content.includes('[첨부된 파일]')) {
                   const fileMatches = content.match(/- (.+?):/g);
@@ -73,7 +75,7 @@ export default function CircuitAnalysisChatbot() {
           return {
             id: room.id,
             title: room.name || '새 채팅',
-            preview: preview.slice(0, 80) || '채팅을 시작해보세요',  // 기본값 추가
+            preview: preview.slice(0, 80) || '채팅을 시작해보세요',
             createdAt: room.created_at,
             messages: []
           };
@@ -85,10 +87,9 @@ export default function CircuitAnalysisChatbot() {
     }
   };
   
-  const handleSendMessage = async () => {
-    if (!inputValue.trim()) return;
+const handleSendMessage = async () => {
+    if (!inputMessage.trim() && uploadedFiles.length === 0) return;
     
-    // 채팅방이 없으면 자동 생성
     let chatId = currentChatId;
     if (!chatId) {
       try {
@@ -106,91 +107,90 @@ export default function CircuitAnalysisChatbot() {
           };
           setChatHistory(prev => [newChat, ...prev]);
           setShowChatHistory(true);
-        } else {
-          alert('채팅방 생성에 실패했습니다.');
-          return;
         }
       } catch (error) {
         console.error('자동 채팅방 생성 실패:', error);
-        alert('채팅방 생성에 실패했습니다.');
         return;
       }
     }
+
+    // 사용자 메시지 구성
+    let userMessageContent = inputMessage;
     
-    const userMessage = inputValue;
-    setInputValue('');
-    
-    // textarea 높이 초기화
-    if (textareaRef.current) {
-      textareaRef.current.style.height = 'auto';
+    if (uploadedFiles.length > 0) {
+      const fileList = uploadedFiles.map(f => `- ${f.name}: ${f.url}`).join('\n');
+      userMessageContent += `\n\n[첨부된 파일]\n${fileList}`;
     }
-    
+
+    // 화면 표시용 메시지
+    let displayMessage = inputMessage;
+    if (uploadedFiles.length > 0) {
+      const fileNames = uploadedFiles.map(f => `\`${f.name}\``).join(', ');
+      displayMessage = `${inputMessage}\n\n📎 ${fileNames}`;
+    }
+
+    const userMessage = {
+      text: displayMessage,
+      sender: 'user'
+    };
+
+    setMessages(prev => [...prev, userMessage]);
+    setInputMessage('');
+    const files = [...uploadedFiles];
+    setUploadedFiles([]);
+
+    // 🆕 회로 파일 ID 저장
+    const circuitFileIds = files
+      .filter(f => f.name.toLowerCase().endsWith('.sch') || f.name.toLowerCase().endsWith('.brd'))
+      .map(f => f.id);
+
+    // AI 응답 placeholder
+    setMessages(prev => [...prev, {
+      text: '',
+      sender: 'ai',
+      isLoading: true,
+      roomId: chatId,
+      hasAnalysis: circuitFileIds.length > 0,
+      fileIds: circuitFileIds  // 🆕 파일 ID 저장
+    }]);
+
     setIsGenerating(true);
 
-    // 사용자 메시지 표시 (파일명 포함)
-    let displayMessage = userMessage;
-    if (uploadedFiles.length > 0) {
-      const fileList = uploadedFiles.map(f => `\`${f.name}\``).join(', ');
-      displayMessage = `${userMessage}\n\n📎${fileList}`;
-    }
-
-    setMessages(prev => [...prev, { text: displayMessage, sender: 'user' }]);
-    
-    setMessages(prev => [...prev, { text: '', sender: 'ai', streaming: true }]);
-    const aiMessageIndex = messages.length + 1;
-    
     try {
       let fullResponse = '';
-      let messageWithFiles = userMessage;
-      if (uploadedFiles.length > 0) {
-        messageWithFiles += '\n\n[첨부된 파일]\n';
-        uploadedFiles.forEach(file => {
-          const cleanUrl = file.url.split('?')[0];
-          messageWithFiles += `- ${file.name}: ${cleanUrl}\n`;
-        });
-      }
       
-      await sendMessageStream(chatId, messageWithFiles, (chunk) => {
+      await sendMessageStream(chatId, userMessageContent, (chunk) => {
         fullResponse += chunk;
-        setMessages(prev => 
-          prev.map((msg, idx) => 
-            idx === aiMessageIndex ? { ...msg, text: fullResponse } : msg
-          )
-        );
+        setMessages(prev => {
+          const newMessages = [...prev];
+          const lastMessage = newMessages[newMessages.length - 1];
+          if (lastMessage.sender === 'ai') {
+            lastMessage.text = fullResponse;
+            lastMessage.isLoading = false;
+          }
+          return newMessages;
+        });
       });
+
+      setIsGenerating(false);
       
-      setUploadedFiles([]);
-      setMessages(prev => 
-        prev.map((msg, idx) => 
-          idx === aiMessageIndex ? { ...msg, streaming: false } : msg
-        )
-      );
-      
-      // 첫 메시지인 경우 제목 생성 (파일 정보 제외)
       if (messages.length === 0) {
-        const newTitle = userMessage.slice(0, 30) + (userMessage.length > 30 ? '...' : '');
-        
-        // 미리보기 생성 (파일명 포함)
-        let previewText = userMessage;
-        if (uploadedFiles.length > 0) {
-          const fileList = uploadedFiles.map(f => f.name).join(', ');
-          previewText = `📎 ${fileList} - ${userMessage}`;
-        }
-        
+        const newTitle = inputMessage.slice(0, 30) + (inputMessage.length > 30 ? '...' : '');
         await updateChatRoomName(chatId, newTitle);
-        setChatHistory(prev => 
-          prev.map(chat => 
-            chat.id === chatId 
-              ? { ...chat, title: newTitle, preview: previewText.slice(0, 50) }
-              : chat
-          )
-        );
+        loadChatRooms();
       }
-      
+
     } catch (error) {
       console.error('메시지 전송 실패:', error);
-      setMessages(prev => prev.filter(msg => !msg.streaming));
-    } finally {
+      setMessages(prev => {
+        const newMessages = [...prev];
+        const lastMessage = newMessages[newMessages.length - 1];
+        if (lastMessage.sender === 'ai') {
+          lastMessage.text = '오류가 발생했습니다. 다시 시도해주세요.';
+          lastMessage.isLoading = false;
+        }
+        return newMessages;
+      });
       setIsGenerating(false);
     }
   };
@@ -201,7 +201,6 @@ export default function CircuitAnalysisChatbot() {
   };
 
   const handleFileClick = async () => {
-    // 채팅방이 없으면 자동 생성
     let chatId = currentChatId;
     if (!chatId) {
       try {
@@ -227,7 +226,6 @@ export default function CircuitAnalysisChatbot() {
       }
     }
     
-    // 파일 업로드 트리거
     const input = document.createElement('input');
     input.type = 'file';
     input.accept = '.txt,.pdf,.sch,.brd,.png,.jpg,.jpeg';
@@ -242,6 +240,10 @@ export default function CircuitAnalysisChatbot() {
               name: file.name,
               url: response.data.url
             }]);
+            
+            if (response.data.analysis && response.data.analysis.success) {
+              console.log('분석 완료:', response.data.analysis);
+            }
           }
         } catch (error) {
           console.error('파일 업로드 실패:', error);
@@ -258,7 +260,7 @@ export default function CircuitAnalysisChatbot() {
     }
   };
 
-  const handleSelectChat = async (chatId) => {
+const handleSelectChat = async (chatId) => {
     setCurrentChatId(chatId);
     
     try {
@@ -267,13 +269,10 @@ export default function CircuitAnalysisChatbot() {
         const formattedMessages = response.data.map(msg => {
           let content = msg.content;
           
-          // [첨부된 파일] 섹션 처리
           if (msg.role === 'user' && content.includes('[첨부된 파일]')) {
-            // 사용자 텍스트 추출
             const userTextMatch = content.match(/^([\s\S]*?)\n\n\[첨부된 파일\]/);
             const userText = userTextMatch ? userTextMatch[1].trim() : '';
             
-            // 파일명 추출
             const fileLines = content.match(/- (.+?):/g);
             if (fileLines) {
               const fileNames = fileLines.map(line => {
@@ -281,13 +280,18 @@ export default function CircuitAnalysisChatbot() {
                 return `\`${fileName}\``;
               }).join(', ');
               
-              content = `${userText}\n\n📎${fileNames}`;
+              content = `${userText}\n\n📎 ${fileNames}`;
+            } else {
+              content = userText;
             }
           }
           
           return {
             text: content,
-            sender: msg.role === 'user' ? 'user' : 'ai'
+            sender: msg.role === 'user' ? 'user' : 'ai',
+            roomId: chatId,
+            hasAnalysis: msg.role === 'assistant' && msg.attached_file_ids && msg.attached_file_ids.length > 0,
+            fileIds: msg.attached_file_ids || []  // 🆕 DB에서 가져온 파일 ID
           };
         });
         setMessages(formattedMessages);
@@ -323,7 +327,6 @@ export default function CircuitAnalysisChatbot() {
           messages: []
         };
         
-        // 순서 중요: 먼저 상태 초기화
         setMessages([]);
         setUploadedFiles([]);
         setCurrentChatId(newChat.id);
@@ -358,21 +361,15 @@ export default function CircuitAnalysisChatbot() {
     setIsDragging(false);
     
     const files = Array.from(e.dataTransfer.files);
-    console.log('📥 드롭된 파일:', files);
     
-    // 채팅방이 없으면 자동 생성
     let chatId = currentChatId;
-    console.log('현재 채팅방 ID:', chatId);
     
     if (!chatId) {
-      console.log('📝 새 채팅방 생성 중...');
       try {
         const response = await createChatRoom('', '');
-        console.log('채팅방 생성 응답:', response);
         
         if (response.success) {
           chatId = response.data.id;
-          console.log('✅ 생성된 채팅방 ID:', chatId);
           
           const newChat = {
             id: chatId,
@@ -396,13 +393,9 @@ export default function CircuitAnalysisChatbot() {
       }
     }
     
-    // 파일 업로드
-    console.log('📤 파일 업로드 시작, chatId:', chatId);
     for (const file of files) {
       try {
-        console.log('업로드 중:', file.name);
         const response = await uploadFile(chatId, file);
-        console.log('업로드 응답:', response);
         
         if (response.success) {
           setUploadedFiles(prev => [...prev, {
@@ -410,28 +403,64 @@ export default function CircuitAnalysisChatbot() {
             name: file.name,
             url: response.data.url
           }]);
-          console.log('✅ 파일 업로드 성공:', file.name, response.data.url);
-        } else {
-          console.error('❌ 업로드 실패:', response);
         }
       } catch (error) {
-        console.error('❌ 파일 업로드 에러:', file.name, error);
+        console.error('파일 업로드 에러:', file.name, error);
       }
     }
   };
 
-  // 채팅창 자동 높이 조절
   const handleInputChange = (e) => {
-    setInputValue(e.target.value);
+    setInputMessage(e.target.value);
     
-    // textarea 높이 자동 조절
     if (textareaRef.current) {
       textareaRef.current.style.height = 'auto';
       textareaRef.current.style.height = textareaRef.current.scrollHeight + 'px';
     }
   };
 
-  // 리사이저 관련 함수 추가
+  const handleShowAnalysis = async (message) => {
+    try {
+      console.log('📊 분석 요청:', message);
+      const filesResponse = await getRoomFiles(message.roomId || currentChatId);
+      
+      if (filesResponse.success && filesResponse.data.length > 0) {
+        let fileWithAnalysis = null;
+        
+        // 메시지에 연결된 파일 ID로 찾기
+        if (message.fileIds && message.fileIds.length > 0) {
+          console.log('파일 ID로 검색:', message.fileIds);
+          fileWithAnalysis = filesResponse.data.find(f => 
+            message.fileIds.includes(f.id) && f.analysis_result
+          );
+        }
+        
+        // 못 찾으면 가장 최근 파일
+        if (!fileWithAnalysis) {
+          console.log('최근 파일로 대체');
+          fileWithAnalysis = filesResponse.data
+            .filter(f => f.analysis_result)
+            .sort((a, b) => new Date(b.uploaded_at) - new Date(a.uploaded_at))[0];
+        }
+        
+        if (fileWithAnalysis) {
+          console.log('✅ 분석 결과 찾음:', fileWithAnalysis.file_name);
+          const analysisResult = typeof fileWithAnalysis.analysis_result === 'string' 
+            ? JSON.parse(fileWithAnalysis.analysis_result) 
+            : fileWithAnalysis.analysis_result;
+          
+          setAnalysisData(analysisResult);
+          setShowAnalysis(true);
+        } else {
+          alert('분석 결과를 찾을 수 없습니다.');
+        }
+      }
+    } catch (error) {
+      console.error('분석 결과 로드 실패:', error);
+      alert('분석 결과를 불러올 수 없습니다.');
+    }
+  };
+
   const startResizing = React.useCallback(() => {
     setIsResizing(true);
   }, []);
@@ -463,7 +492,6 @@ export default function CircuitAnalysisChatbot() {
 
   return (
     <div className={`chatbot-container ${isResizing ? 'resizing' : ''}`}>
-      {/* 사이드바 */}
       <div 
         className={`sidebar ${sidebarOpen ? 'open' : 'closed'}`}
         style={{ width: sidebarOpen ? `${sidebarWidth}px` : '0' }}
@@ -514,7 +542,6 @@ export default function CircuitAnalysisChatbot() {
               )}
             </button>
             
-            {/* 채팅 히스토리 표시 */}
             {showChatHistory && (
               <div className="chat-history-container">
                 <ChatHistory
@@ -542,7 +569,6 @@ export default function CircuitAnalysisChatbot() {
         </div>
       </div>
 
-      {/* 리사이저 - 사이드바 밖에 위치! */}
       {sidebarOpen && (
         <div
           className="sidebar-resizer"
@@ -550,9 +576,7 @@ export default function CircuitAnalysisChatbot() {
         />
       )}
 
-      {/* 메인 컨텐츠 */}
       <div className="main-content">
-        {/* 헤더 */}
         <div className="header">
           <div className="header-left">
             <button 
@@ -579,7 +603,6 @@ export default function CircuitAnalysisChatbot() {
           </button>
         </div>
 
-        {/* 채팅 영역 */}
         <div className="chat-area">
           {messages.length === 0 ? (
             <div className="empty-state">
@@ -590,17 +613,30 @@ export default function CircuitAnalysisChatbot() {
               {messages.map((msg, idx) => (
                 <div key={idx} className={`message ${msg.sender}`}>
                   <div className="message-bubble">
-                    {msg.streaming && !msg.text ? (
+                    {msg.isLoading ? (
                       <span className="loading-dots">
                         <Zap className="loading-icon" size={24} />
                       </span>
                     ) : (
-                      <ReactMarkdown
-                        remarkPlugins={[remarkMath]}
-                        rehypePlugins={[rehypeKatex]}
-                      >
-                        {msg.text}
-                      </ReactMarkdown>
+                      <>
+                        <ReactMarkdown
+                          remarkPlugins={[remarkMath]}
+                          rehypePlugins={[rehypeKatex]}
+                        >
+                          {msg.text}
+                        </ReactMarkdown>
+                        
+                        {/* 🆕 분석 리포트 버튼 */}
+                        {msg.sender === 'ai' && msg.hasAnalysis && !msg.isLoading && (
+                          <button 
+                            className="analysis-report-btn"
+                            onClick={() => handleShowAnalysis(msg)}  // 🆕 전체 메시지 객체 전달
+                          >
+                            <FileText size={16} />
+                            <span>분석 리포트 확인</span>
+                          </button>
+                        )}
+                      </>
                     )}
                   </div>
                 </div>
@@ -609,10 +645,8 @@ export default function CircuitAnalysisChatbot() {
           )}
         </div>
 
-        {/* 입력 영역 */}
         <div className="input-area">
           <div className="input-wrapper">
-            {/* 업로드된 파일 표시 */}
             {uploadedFiles.length > 0 && (
               <div className="uploaded-files-preview">
                 {uploadedFiles.map((file, idx) => (
@@ -641,7 +675,7 @@ export default function CircuitAnalysisChatbot() {
               
               <textarea
                 ref={textareaRef}
-                value={inputValue}
+                value={inputMessage}
                 onChange={handleInputChange}
                 onKeyPress={handleKeyPress}
                 placeholder="Circuit AI에게 무엇이든 물어보세요"
@@ -668,7 +702,7 @@ export default function CircuitAnalysisChatbot() {
                       <rect x="6" y="6" width="12" height="12" rx="2"></rect>
                     </svg>
                   </button>
-                ) : inputValue.trim() ? (
+                ) : inputMessage.trim() ? (
                   <button 
                     onClick={handleSendMessage}
                     className="send-button"
@@ -682,17 +716,22 @@ export default function CircuitAnalysisChatbot() {
         </div>
       </div>
 
-      {/* 로그인 모달 */}
       <LoginModal 
         isOpen={loginModalOpen} 
         onClose={() => setLoginModalOpen(false)} 
       />
 
-      {/* 저장소 */}
       {storageOpen && (
         <Storage 
           onSelectChat={handleSelectChat}
           onClose={() => setStorageOpen(false)}
+        />
+      )}
+
+      {showAnalysis && analysisData && (
+        <AnalysisDashboard 
+          analysisData={analysisData}
+          onClose={() => setShowAnalysis(false)}
         />
       )}
     </div>
