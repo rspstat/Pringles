@@ -25,7 +25,13 @@ async def upload_file(
         # 2. 고유 파일명 생성
         timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
         unique_id = str(uuid.uuid4())[:8]
-        file_extension = os.path.splitext(file.filename)[1]
+        filename = file.filename
+        if filename.endswith('.kicad_sch'):
+            file_extension = '.kicad_sch'
+        elif filename.endswith('.kicad_pcb'):
+            file_extension = '.kicad_pcb'
+        else:
+            file_extension = os.path.splitext(filename)[1]
         storage_filename = f"{timestamp}_{unique_id}{file_extension}"
         storage_path = f"{room_id}/{storage_filename}"
         
@@ -56,7 +62,7 @@ async def upload_file(
         
         # 🆕 6. 회로 파일이면 자동 분석 실행
         analysis_result = None
-        if file_extension.lower() in ['.sch', '.brd']:
+        if file_extension.lower() in ['.sch', '.brd', '.kicad_sch', '.kicad_pcb']:
             try:
                 from app.services.circuit_analyzer import analyze_circuit_file
                 

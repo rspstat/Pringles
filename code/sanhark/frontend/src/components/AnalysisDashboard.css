@@ -300,6 +300,11 @@
   background: #18181b;
 }
 
+.bom-table td:first-child,
+.bom-table th:first-child {
+  min-width: 200px;  /* Designator 컬럼 넓히기 */
+}
+
 .bom-more {
   margin-top: 12px;
   text-align: center;

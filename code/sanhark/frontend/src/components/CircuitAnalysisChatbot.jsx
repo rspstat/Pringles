@@ -87,7 +87,7 @@ export default function CircuitAnalysisChatbot() {
     }
   };
   
-const handleSendMessage = async () => {
+  const handleSendMessage = async () => {
     if (!inputMessage.trim() && uploadedFiles.length === 0) return;
     
     let chatId = currentChatId;
@@ -122,6 +122,16 @@ const handleSendMessage = async () => {
       userMessageContent += `\n\n[첨부된 파일]\n${fileList}`;
     }
 
+    // 🆕 파일만 있고 메시지 없을 때
+    if (uploadedFiles.length > 0) {
+      const fileList = uploadedFiles.map(f => `- ${f.name}: ${f.url}`).join('\n');
+      if (userMessageContent.trim()) {
+        userMessageContent += `\n\n[첨부된 파일]\n${fileList}`;
+      } else {
+        userMessageContent = `[첨부된 파일]\n${fileList}\n\n이 파일을 분석해주세요.`;  // 🆕 기본 메시지 추가
+      }
+    }
+
     // 화면 표시용 메시지
     let displayMessage = inputMessage;
     if (uploadedFiles.length > 0) {
@@ -139,9 +149,9 @@ const handleSendMessage = async () => {
     const files = [...uploadedFiles];
     setUploadedFiles([]);
 
-    // 🆕 회로 파일 ID 저장
+    // 🆕 회로 파일 ID 저장 부분 수정
     const circuitFileIds = files
-      .filter(f => f.name.toLowerCase().endsWith('.sch') || f.name.toLowerCase().endsWith('.brd'))
+      .filter(f => f.hasAnalysis)  // 🆕 분석 결과가 있는 파일만
       .map(f => f.id);
 
     // AI 응답 placeholder
@@ -151,7 +161,7 @@ const handleSendMessage = async () => {
       isLoading: true,
       roomId: chatId,
       hasAnalysis: circuitFileIds.length > 0,
-      fileIds: circuitFileIds  // 🆕 파일 ID 저장
+      fileIds: circuitFileIds
     }]);
 
     setIsGenerating(true);
@@ -235,15 +245,13 @@ const handleSendMessage = async () => {
         try {
           const response = await uploadFile(chatId, file);
           if (response.success) {
-            setUploadedFiles(prev => [...prev, {
+            const newFile = {
               id: response.data.id,
               name: file.name,
-              url: response.data.url
-            }]);
-            
-            if (response.data.analysis && response.data.analysis.success) {
-              console.log('분석 완료:', response.data.analysis);
-            }
+              url: response.data.url,
+              hasAnalysis: response.data.analysis?.success || false
+            };
+            setUploadedFiles(prev => [...prev, newFile]);
           }
         } catch (error) {
           console.error('파일 업로드 실패:', error);
@@ -401,7 +409,8 @@ const handleSelectChat = async (chatId) => {
           setUploadedFiles(prev => [...prev, {
             id: response.data.id,
             name: file.name,
-            url: response.data.url
+            url: response.data.url,
+            hasAnalysis: response.data.analysis?.success || false  // 🆕
           }]);
         }
       } catch (error) {
@@ -702,7 +711,7 @@ const handleSelectChat = async (chatId) => {
                       <rect x="6" y="6" width="12" height="12" rx="2"></rect>
                     </svg>
                   </button>
-                ) : inputMessage.trim() ? (
+                ) : (inputMessage.trim() || uploadedFiles.length > 0) ? (  // 🆕 수정
                   <button 
                     onClick={handleSendMessage}
                     className="send-button"

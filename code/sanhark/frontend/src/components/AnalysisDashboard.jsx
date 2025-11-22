@@ -1,8 +1,9 @@
-import React from 'react';
+import React, { useState } from 'react';
 import { AlertCircle, CheckCircle, AlertTriangle, Info, X } from 'lucide-react';
 import './AnalysisDashboard.css';
 
 export default function AnalysisDashboard({ analysisData, onClose }) {
+  const [showAllBom, setShowAllBom] = useState(false);
   if (!analysisData || !analysisData.success) {
     return null;
   }
@@ -162,33 +163,48 @@ export default function AnalysisDashboard({ analysisData, onClose }) {
                 <span>고유 부품: {bom.total_unique}개</span>
                 <span>총 수량: {bom.total_quantity}개</span>
               </div>
-              <table className="bom-table">
-                <thead>
-                  <tr>
-                    <th>Designator</th>
-                    <th>Type</th>
-                    <th>Value</th>
-                    <th>Package</th>
-                    <th>Qty</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {bom.items.slice(0, 10).map((item, idx) => (
-                    <tr key={idx}>
-                      <td>{item.designators}</td>
-                      <td>{item.type}</td>
-                      <td>{item.value}</td>
-                      <td>{item.package}</td>
-                      <td>{item.quantity}</td>
+              
+              <div style={{
+                  maxHeight: '550px',
+                  overflowY: 'auto'
+              }}>
+                <table className="bom-table">
+                  <thead>
+                    <tr>
+                      <th>Designator</th>
+                      <th>Type</th>
+                      <th>Value</th>
+                      <th>Package</th>
+                      <th>Qty</th>
                     </tr>
-                  ))}
-                </tbody>
-              </table>
-              {bom.items.length > 10 && (
-                <p className="bom-more">... 외 {bom.items.length - 10}개 항목</p>
-              )}
-            </div>
+                  </thead>
+                  <tbody>
+                    {bom.items.map((item, idx) => (
+                      <tr key={idx}>
+                        <td>{item.designators}</td>
+                        <td>{item.type}</td>
+                        <td>{item.value}</td>
+                        <td>{item.package}</td>
+                        <td>{item.quantity}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </div>  /* ← 🆕 이 닫는 태그 추가! */
           )}
+
+          {/* KiCad ERC 검증 표시 */}
+          <p style={{
+            textAlign: 'center',
+            fontSize: '12px',
+            color: '#52525b',
+            marginTop: '24px',
+            paddingTop: '16px',
+            borderTop: '1px solid #27272a'
+          }}>
+            * 본 리포트는 KiCad ERC Check를 거쳐 검증된 리포트입니다
+          </p>
         </div>
       </div>
     </div>

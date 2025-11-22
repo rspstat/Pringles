@@ -7,7 +7,7 @@ class Settings(BaseSettings):
     FRONTEND_URL: str = "http://localhost:5173"
     MAX_FILE_SIZE: int = 10485760
     UPLOAD_DIR: str = "uploads"
-    ALLOWED_EXTENSIONS: str = "sch,brd,pdf,png,jpg,jpeg,svg"
+    ALLOWED_EXTENSIONS: str = "sch,brd,kicad_sch,kicad_pcb,pdf,png,jpg,jpeg,svg"
     
     # Supabase 설정
     SUPABASE_URL: str = ""

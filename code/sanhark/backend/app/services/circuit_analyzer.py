@@ -1,6 +1,6 @@
 """
 회로 분석기 메인
-파싱, 검증, BOM 생성 등을 통합하여 종합 분석 제공
+파싱, 검증, BOM 생성, KiCad ERC 통합
 """
 from typing import Dict, Any
 from datetime import datetime
@@ -9,11 +9,11 @@ import os
 
 def analyze_circuit_file(file_content: str, file_extension: str, filename: str) -> Dict[str, Any]:
     """
-    회로 파일 종합 분석
+    회로 파일 종합 분석 (EAGLE + KiCad 지원)
     
     Args:
         file_content: 파일 내용 (텍스트)
-        file_extension: 파일 확장자 (.sch 또는 .brd)
+        file_extension: 파일 확장자
         filename: 원본 파일명
     
     Returns:
@@ -22,6 +22,7 @@ def analyze_circuit_file(file_content: str, file_extension: str, filename: str) 
             "file_info": {...},
             "parsed_data": {...},
             "validation": {...},
+            "kicad_erc": {...},  # KiCad ERC 결과 (있는 경우)
             "bom": {...},
             "analyzed_at": str
         }
@@ -35,9 +36,23 @@ def analyze_circuit_file(file_content: str, file_extension: str, filename: str) 
             "line_count": len(file_content.split('\n'))
         }
         
-        # 2. 파일 파싱
-        from .eagle_parser import parse_eagle_file
-        parsed_data = parse_eagle_file(file_content, file_extension)
+        # 2. 파일 포맷에 따라 파서 선택
+        ext_lower = file_extension.lower()
+        
+        if ext_lower in ['.kicad_sch', '.kicad_pcb', 'kicad_sch', 'kicad_pcb']:
+            # KiCad 파일
+            from .kicad_parser import parse_kicad_file
+            parsed_data = parse_kicad_file(file_content, ext_lower)
+        elif ext_lower in ['.sch', '.brd']:
+            # EAGLE 파일
+            from .eagle_parser import parse_eagle_file
+            parsed_data = parse_eagle_file(file_content, ext_lower)
+        else:
+            return {
+                "success": False,
+                "error": f"지원하지 않는 파일 형식: {file_extension}",
+                "file_info": file_info
+            }
         
         if "error" in parsed_data:
             return {
@@ -50,35 +65,238 @@ def analyze_circuit_file(file_content: str, file_extension: str, filename: str) 
         from .circuit_validator import CircuitValidator
         validation_result = CircuitValidator.validate(parsed_data)
         
-        # 4. BOM 생성 (회로도만)
+        # 4. KiCad ERC 실행 (KiCad 파일인 경우)
+        kicad_erc_result = None
+        if ext_lower in ['.kicad_sch', '.kicad_pcb', 'kicad_sch', 'kicad_pcb']:
+            kicad_erc_result = run_kicad_erc_from_content(file_content, ext_lower, filename)
+            
+            # ERC 결과를 validation에 병합
+            if kicad_erc_result and kicad_erc_result.get("success"):
+                validation_result = merge_erc_with_validation(validation_result, kicad_erc_result)
+        
+        # 5. BOM 생성 (회로도만)
         bom = None
-        if file_extension == '.sch':
+        if ext_lower in ['.sch', '.kicad_sch', 'kicad_sch']:
             bom = generate_bom(parsed_data)
         
-        # 5. 종합 분석 결과
+        # 6. 종합 분석 결과
+        error_count = validation_result.get("summary", {}).get("error_count", 0)
+        warning_count = validation_result.get("summary", {}).get("warning_count", 0)
+        
         return {
             "success": True,
             "file_info": file_info,
             "parsed_data": parsed_data,
             "validation": validation_result,
+            "kicad_erc": kicad_erc_result,
             "bom": bom,
             "analyzed_at": datetime.now().isoformat(),
             "summary": {
                 "file_type": parsed_data.get("file_type"),
+                "format": parsed_data.get("format", "eagle"),
                 "status": validation_result.get("summary", {}).get("overall_status"),
-                "error_count": validation_result.get("summary", {}).get("error_count", 0),
-                "warning_count": validation_result.get("summary", {}).get("warning_count", 0),
+                "error_count": error_count,
+                "warning_count": warning_count,
                 "total_components": parsed_data.get("statistics", {}).get("total_parts", 0) 
                                    or parsed_data.get("statistics", {}).get("total_elements", 0)
             }
         }
     
     except Exception as e:
+        import traceback
+        traceback.print_exc()
         return {
             "success": False,
             "error": f"분석 중 오류 발생: {str(e)}",
             "file_info": file_info if 'file_info' in locals() else {}
         }
+
+
+def run_kicad_erc_from_content(content: str, file_extension: str, filename: str) -> Dict[str, Any]:
+    """
+    파일 내용으로 KiCad ERC 실행
+    """
+    try:
+        from .kicad_erc_service import get_kicad_service, is_kicad_available
+        
+        if not is_kicad_available():
+            return {
+                "success": False,
+                "error": "KiCad CLI가 설치되어 있지 않습니다",
+                "available": False
+            }
+        
+        service = get_kicad_service()
+        
+        # 확장자에 따라 ERC 또는 DRC 실행
+        if 'sch' in file_extension.lower():
+            result = service.run_erc_from_content(content, filename)
+        else:
+            # PCB는 DRC - 임시 파일 필요
+            import tempfile
+            with tempfile.NamedTemporaryFile(
+                mode='w', suffix='.kicad_pcb', delete=False, encoding='utf-8'
+            ) as tmp:
+                tmp.write(content)
+                tmp_path = tmp.name
+            
+            result = service.run_drc(tmp_path)
+            os.unlink(tmp_path)
+        
+        result["available"] = True
+        return result
+    
+    except ImportError:
+        return {
+            "success": False,
+            "error": "kicad_erc_service 모듈을 찾을 수 없습니다",
+            "available": False
+        }
+    except Exception as e:
+        return {
+            "success": False,
+            "error": f"KiCad ERC 실행 오류: {str(e)}",
+            "available": False
+        }
+
+
+def merge_erc_with_validation(validation: Dict[str, Any], erc_result: Dict[str, Any]) -> Dict[str, Any]:
+    """
+    KiCad ERC 결과를 validation 결과에 병합
+    """
+    if not erc_result.get("success"):
+        return validation
+    
+    # ERC violations를 우리 형식으로 변환
+    erc_errors = []
+    erc_warnings = []
+    
+    violations = erc_result.get("violations", [])
+    
+    # sheets에서 violations 추출 (KiCad 9 형식)
+    sheets = erc_result.get("sheets", [])
+    for sheet in sheets:
+        sheet_path = sheet.get("path", "/")
+        for v in sheet.get("violations", []):
+            converted = convert_erc_violation(v, sheet_path)
+            if converted:
+                if converted["severity"] == "error":
+                    erc_errors.append(converted)
+                else:
+                    erc_warnings.append(converted)
+    
+    # 기존 validation에 추가
+    validation["errors"] = validation.get("errors", []) + erc_errors
+    validation["warnings"] = validation.get("warnings", []) + erc_warnings
+    
+    # summary 업데이트
+    validation["summary"]["error_count"] = len(validation["errors"])
+    validation["summary"]["warning_count"] = len(validation["warnings"])
+    validation["summary"]["overall_status"] = determine_overall_status(
+        validation["errors"], 
+        validation["warnings"]
+    )
+    validation["summary"]["kicad_erc_integrated"] = True
+    
+    return validation
+
+
+def convert_erc_violation(violation: Dict, sheet_path: str) -> Dict[str, Any]:
+    """
+    KiCad ERC violation을 우리 형식으로 변환
+    """
+    severity = violation.get("severity", "warning")
+    v_type = violation.get("type", "unknown")
+    description = violation.get("description", "")
+    
+    # items에서 위치 정보 추출
+    items = violation.get("items", [])
+    location = sheet_path
+    component = ""
+    
+    if items:
+        first_item = items[0]
+        component = first_item.get("description", "")
+        location = f"{sheet_path} - {component}"
+    
+    # 타입별 제목 및 제안사항 매핑
+    type_info = get_erc_type_info(v_type)
+    
+    return {
+        "type": f"kicad_erc_{v_type}",
+        "severity": "error" if severity == "error" else "warning",
+        "title": type_info["title"],
+        "message": description,
+        "suggestion": type_info["suggestion"],
+        "location": location,
+        "component": component,
+        "source": "kicad_erc"
+    }
+
+
+def get_erc_type_info(erc_type: str) -> Dict[str, str]:
+    """
+    ERC 타입별 제목과 제안사항 반환
+    """
+    type_map = {
+        "footprint_link_issues": {
+            "title": "풋프린트 연결 문제",
+            "suggestion": "풋프린트 라이브러리를 확인하고 올바른 경로로 설정하세요"
+        },
+        "lib_symbol_mismatch": {
+            "title": "라이브러리 심볼 불일치",
+            "suggestion": "심볼을 라이브러리에서 다시 동기화하세요"
+        },
+        "same_local_global_label": {
+            "title": "로컬/글로벌 레이블 이름 중복",
+            "suggestion": "레이블 이름을 구분하거나 의도한 것인지 확인하세요"
+        },
+        "unconnected_pin": {
+            "title": "연결되지 않은 핀",
+            "suggestion": "핀을 네트에 연결하거나 'no connect' 플래그를 추가하세요"
+        },
+        "power_pin_not_driven": {
+            "title": "전원 핀 미구동",
+            "suggestion": "전원 핀에 전원을 공급하거나 PWR_FLAG를 추가하세요"
+        },
+        "duplicate_reference": {
+            "title": "중복된 참조 지정자",
+            "suggestion": "부품 참조 지정자를 고유하게 수정하세요"
+        },
+        "different_unit_footprint": {
+            "title": "다른 유닛 풋프린트",
+            "suggestion": "같은 부품의 모든 유닛이 동일한 풋프린트를 사용하는지 확인하세요"
+        },
+        "missing_power_input_pin": {
+            "title": "전원 입력 핀 누락",
+            "suggestion": "VCC/GND 핀이 제대로 연결되었는지 확인하세요"
+        },
+        "pin_not_connected": {
+            "title": "핀 미연결",
+            "suggestion": "핀을 연결하거나 의도적 미연결이면 no-connect 심볼을 추가하세요"
+        },
+        "pin_not_driven": {
+            "title": "핀 미구동",
+            "suggestion": "입력 핀에 신호 소스를 연결하세요"
+        }
+    }
+    
+    return type_map.get(erc_type, {
+        "title": f"ERC 규칙 위반 ({erc_type})",
+        "suggestion": "KiCad에서 해당 규칙을 확인하세요"
+    })
+
+
+def determine_overall_status(errors: list, warnings: list) -> str:
+    """전체 상태 판단"""
+    if len(errors) > 0:
+        return "error"
+    elif len(warnings) > 3:
+        return "warning"
+    elif len(warnings) > 0:
+        return "caution"
+    else:
+        return "good"
 
 
 def generate_bom(parsed_data: Dict[str, Any]) -> Dict[str, Any]:
@@ -92,8 +310,7 @@ def generate_bom(parsed_data: Dict[str, Any]) -> Dict[str, Any]:
         {
             "items": [...],
             "total_unique": int,
-            "total_quantity": int,
-            "estimated_cost": float (optional)
+            "total_quantity": int
         }
     """
     parts = parsed_data.get("parts", [])
@@ -102,16 +319,22 @@ def generate_bom(parsed_data: Dict[str, Any]) -> Dict[str, Any]:
     bom_dict = {}
     
     for part in parts:
-        part_type = part.get("deviceset", "Unknown")
+        # 전원 심볼 제외
+        if part.get("type") == "power_symbol":
+            continue
+        
+        # KiCad와 EAGLE 호환
+        part_type = part.get("deviceset") or part.get("value") or "Unknown"
         value = part.get("value", "")
-        package = part.get("device", "")
+        package = part.get("device") or part.get("footprint") or ""
+        name = part.get("name") or part.get("reference") or ""
         
         # 키 생성 (타입-값-패키지)
         key = f"{part_type}_{value}_{package}".strip('_')
         
         if key not in bom_dict:
             bom_dict[key] = {
-                "designator_prefix": part.get("name", "")[0] if part.get("name") else "?",
+                "designator_prefix": name[0] if name else "?",
                 "type": part_type,
                 "value": value if value else "N/A",
                 "package": package if package else "N/A",
@@ -119,7 +342,7 @@ def generate_bom(parsed_data: Dict[str, Any]) -> Dict[str, Any]:
                 "quantity": 0
             }
         
-        bom_dict[key]["designators"].append(part.get("name", ""))
+        bom_dict[key]["designators"].append(name)
         bom_dict[key]["quantity"] += 1
     
     # BOM 리스트로 변환 및 정렬
@@ -161,8 +384,13 @@ def format_analysis_for_ai(analysis_result: Dict[str, Any]) -> str:
     
     # 1. 기본 정보
     output.append(f"파일 타입: {summary.get('file_type', 'unknown')}")
+    output.append(f"포맷: {summary.get('format', 'unknown')}")
     output.append(f"전체 상태: {summary.get('status', 'unknown')}")
     output.append(f"부품 개수: {summary.get('total_components', 0)}개\n")
+    
+    # KiCad ERC 통합 여부
+    if validation.get("summary", {}).get("kicad_erc_integrated"):
+        output.append("✅ KiCad 공식 ERC 검사 결과 포함\n")
     
     # 2. 통계
     stats = parsed.get("statistics", {})
@@ -181,19 +409,25 @@ def format_analysis_for_ai(analysis_result: Dict[str, Any]) -> str:
     errors = validation.get("errors", [])
     if errors:
         output.append(f"--- 🚨 오류 ({len(errors)}개) ---")
-        for i, error in enumerate(errors, 1):
-            output.append(f"{i}. [{error.get('location', 'N/A')}] {error.get('title', '')}")
+        for i, error in enumerate(errors[:10], 1):  # 최대 10개
+            source = " [KiCad ERC]" if error.get("source") == "kicad_erc" else ""
+            output.append(f"{i}. [{error.get('location', 'N/A')}] {error.get('title', '')}{source}")
             output.append(f"   문제: {error.get('message', '')}")
             output.append(f"   해결: {error.get('suggestion', '')}")
+        if len(errors) > 10:
+            output.append(f"   ... 외 {len(errors) - 10}개 오류")
         output.append("")
     
     # 4. 경고
     warnings = validation.get("warnings", [])
     if warnings:
-        output.append(f"--- ⚠️  경고 ({len(warnings)}개) ---")
-        for i, warning in enumerate(warnings, 1):
-            output.append(f"{i}. [{warning.get('location', 'N/A')}] {warning.get('title', '')}")
+        output.append(f"--- ⚠️ 경고 ({len(warnings)}개) ---")
+        for i, warning in enumerate(warnings[:10], 1):  # 최대 10개
+            source = " [KiCad ERC]" if warning.get("source") == "kicad_erc" else ""
+            output.append(f"{i}. [{warning.get('location', 'N/A')}] {warning.get('title', '')}{source}")
             output.append(f"   {warning.get('message', '')}")
+        if len(warnings) > 10:
+            output.append(f"   ... 외 {len(warnings) - 10}개 경고")
         output.append("")
     
     # 5. BOM
@@ -216,7 +450,7 @@ def format_analysis_for_ai(analysis_result: Dict[str, Any]) -> str:
         if summary.get('warning_count', 0) == 0:
             output.append("✅ 회로 설계가 우수합니다!")
         else:
-            output.append("⚠️  일부 개선 사항이 있습니다.")
+            output.append("⚠️ 일부 개선 사항이 있습니다.")
     else:
         output.append("🚨 심각한 문제가 발견되었습니다. 수정이 필요합니다.")
     

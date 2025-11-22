@@ -159,7 +159,6 @@ async def send_message_stream(request: ChatRequest):
                 analysis_json = file_record.get('analysis_result')
                 if analysis_json:
                     try:
-                        import json
                         analysis_data = json.loads(analysis_json) if isinstance(analysis_json, str) else analysis_json
                         
                         # 분석 결과를 AI용 텍스트로 포맷팅

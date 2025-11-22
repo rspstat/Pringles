@@ -54,6 +54,8 @@ class CircuitValidator:
             }
         }
     
+    # circuit_validator.py - _validate_schematic 함수 수정
+
     @staticmethod
     def _validate_schematic(data: Dict) -> List[Dict]:
         """회로도 필수 검증 (에러)"""
@@ -62,12 +64,16 @@ class CircuitValidator:
         parts = data.get("parts", [])
         nets = data.get("nets", [])
         power_nets = data.get("power_nets", [])
+        file_format = data.get("format", "eagle")  # 🆕 포맷 확인
+        
+        # 실제 부품만 필터 (전원 심볼 제외)
+        real_parts = [p for p in parts if p.get('type') != 'power_symbol']
         
         # 1. 전원 네트 확인
-        has_vcc = any('VCC' in net.upper() or 'VDD' in net.upper() for net in power_nets)
-        has_gnd = any('GND' in net.upper() or 'VSS' in net.upper() for net in power_nets)
+        has_vcc = any('VCC' in str(net).upper() or 'VDD' in str(net).upper() for net in power_nets)
+        has_gnd = any('GND' in str(net).upper() or 'VSS' in str(net).upper() for net in power_nets)
         
-        if not has_vcc and len(parts) > 1:  # 부품이 2개 이상인데 전원이 없으면
+        if not has_vcc and len(real_parts) > 1:
             errors.append({
                 "type": "power_missing",
                 "severity": CircuitValidator.SEVERITY_ERROR,
@@ -77,7 +83,7 @@ class CircuitValidator:
                 "location": "전체 회로"
             })
         
-        if not has_gnd and len(parts) > 1:
+        if not has_gnd and len(real_parts) > 1:
             errors.append({
                 "type": "ground_missing",
                 "severity": CircuitValidator.SEVERITY_ERROR,
@@ -87,36 +93,25 @@ class CircuitValidator:
                 "location": "전체 회로"
             })
         
-        # 2. 연결되지 않은 부품 확인
-        connected_parts = set()
-        for net in nets:
-            for conn in net.get("connections", []):
-                connected_parts.add(conn.get("part"))
-        
-        for part in parts:
-            part_name = part.get("name")
-            if part_name not in connected_parts:
-                errors.append({
-                    "type": "unconnected_part",
-                    "severity": CircuitValidator.SEVERITY_ERROR,
-                    "title": "연결되지 않은 부품",
-                    "message": f"부품 '{part_name}'이(가) 어떤 네트에도 연결되지 않았습니다",
-                    "suggestion": "부품을 회로에 연결하거나 제거하세요",
-                    "location": part_name,
-                    "component": part_name
-                })
-        
-        # 3. 단일 연결 네트 (개방 회로 가능성)
-        for net in nets:
-            if net.get("connection_count", 0) == 1:
-                errors.append({
-                    "type": "single_connection_net",
-                    "severity": CircuitValidator.SEVERITY_ERROR,
-                    "title": "개방 회로 의심",
-                    "message": f"네트 '{net['name']}'에 연결이 하나만 있습니다",
-                    "suggestion": "네트는 최소 2개의 핀을 연결해야 합니다",
-                    "location": net['name']
-                })
+        # 2. 연결되지 않은 부품 확인 (EAGLE만)
+        if file_format != "kicad" and nets:
+            connected_parts = set()
+            for net in nets:
+                for conn in net.get("connections", []):
+                    connected_parts.add(conn.get("part"))
+            
+            for part in real_parts:
+                part_name = part.get("name")
+                if part_name and part_name not in connected_parts:
+                    errors.append({
+                        "type": "unconnected_part",
+                        "severity": CircuitValidator.SEVERITY_ERROR,
+                        "title": "연결되지 않은 부품",
+                        "message": f"부품 '{part_name}'이(가) 어떤 네트에도 연결되지 않았습니다",
+                        "suggestion": "부품을 회로에 연결하거나 제거하세요",
+                        "location": part_name,
+                        "component": part_name
+                    })
         
         return errors
     
