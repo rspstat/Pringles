@@ -268,46 +268,51 @@ export default function CircuitAnalysisChatbot() {
     }
   };
 
-const handleSelectChat = async (chatId) => {
-    setCurrentChatId(chatId);
-    
-    try {
-      const response = await getMessages(chatId);
-      if (response.success) {
-        const formattedMessages = response.data.map(msg => {
-          let content = msg.content;
-          
-          if (msg.role === 'user' && content.includes('[첨부된 파일]')) {
-            const userTextMatch = content.match(/^([\s\S]*?)\n\n\[첨부된 파일\]/);
-            const userText = userTextMatch ? userTextMatch[1].trim() : '';
+  const handleSelectChat = async (chatId) => {
+      setCurrentChatId(chatId);
+      
+      try {
+        const response = await getMessages(chatId);
+        if (response.success) {
+          const formattedMessages = response.data.map(msg => {
+            let content = msg.content;
             
-            const fileLines = content.match(/- (.+?):/g);
-            if (fileLines) {
-              const fileNames = fileLines.map(line => {
-                const fileName = line.replace(/^- /, '').replace(/:.*$/, '').trim();
-                return `\`${fileName}\``;
-              }).join(', ');
+            if (msg.role === 'user' && content.includes('[첨부된 파일]')) {
+              // 사용자 텍스트 추출
+              const parts = content.split('[첨부된 파일]');
+              const userText = parts[0].trim();
               
-              content = `${userText}\n\n📎 ${fileNames}`;
-            } else {
-              content = userText;
+              // 파일명만 추출 (중복 방지)
+              const fileMatches = content.match(/- (.+?):/g);
+              if (fileMatches) {
+                // 중복 제거를 위해 Set 사용
+                const uniqueFiles = [...new Set(
+                  fileMatches.map(match => 
+                    match.replace(/^- /, '').replace(/:.*$/, '').trim()
+                  )
+                )];
+                
+                const fileNames = uniqueFiles.map(f => `\`${f}\``).join(', ');
+                content = userText ? `${userText}\n\n📎 ${fileNames}` : `📎 ${fileNames}`;
+              } else {
+                content = userText;
+              }
             }
-          }
-          
-          return {
-            text: content,
-            sender: msg.role === 'user' ? 'user' : 'ai',
-            roomId: chatId,
-            hasAnalysis: msg.role === 'assistant' && msg.attached_file_ids && msg.attached_file_ids.length > 0,
-            fileIds: msg.attached_file_ids || []  // 🆕 DB에서 가져온 파일 ID
-          };
-        });
-        setMessages(formattedMessages);
+            
+            return {
+              text: content,
+              sender: msg.role === 'user' ? 'user' : 'ai',
+              roomId: chatId,
+              hasAnalysis: msg.role === 'assistant' && msg.attached_file_ids && msg.attached_file_ids.length > 0,
+              fileIds: msg.attached_file_ids || []
+            };
+          });
+          setMessages(formattedMessages);
+        }
+      } catch (error) {
+        console.error('메시지 로드 실패:', error);
       }
-    } catch (error) {
-      console.error('메시지 로드 실패:', error);
-    }
-  };
+    };
 
   const handleDeleteChat = async (chatId) => {
     try {

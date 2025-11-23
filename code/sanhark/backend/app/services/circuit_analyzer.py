@@ -3,8 +3,10 @@
 파싱, 검증, BOM 생성, KiCad ERC 통합
 """
 from typing import Dict, Any
-from datetime import datetime
+from datetime import datetime 
 import os
+from .design_quality_scorer import calculate_design_quality
+from .circuit_graph_analyzer import analyze_circuit_graph
 
 
 def analyze_circuit_file(file_content: str, file_extension: str, filename: str) -> Dict[str, Any]:
@@ -74,10 +76,22 @@ def analyze_circuit_file(file_content: str, file_extension: str, filename: str) 
             if kicad_erc_result and kicad_erc_result.get("success"):
                 validation_result = merge_erc_with_validation(validation_result, kicad_erc_result)
         
-        # 5. BOM 생성 (회로도만)
         bom = None
         if ext_lower in ['.sch', '.kicad_sch', 'kicad_sch']:
             bom = generate_bom(parsed_data)
+        
+        # 🆕 그래프 분석 (회로도만)
+        graph_analysis = None
+        if ext_lower in ['.sch', '.kicad_sch', 'kicad_sch']:
+            graph_analysis = analyze_circuit_graph(parsed_data)
+        
+        # 품질 점수 계산
+        quality_score = calculate_design_quality({
+            "success": True,
+            "validation": validation_result,
+            "parsed_data": parsed_data,
+            "bom": bom
+        })
         
         # 6. 종합 분석 결과
         error_count = validation_result.get("summary", {}).get("error_count", 0)
@@ -90,6 +104,8 @@ def analyze_circuit_file(file_content: str, file_extension: str, filename: str) 
             "validation": validation_result,
             "kicad_erc": kicad_erc_result,
             "bom": bom,
+            "graph_analysis": graph_analysis,  # 🆕 추가
+            "quality_score": quality_score,
             "analyzed_at": datetime.now().isoformat(),
             "summary": {
                 "file_type": parsed_data.get("file_type"),
@@ -98,7 +114,9 @@ def analyze_circuit_file(file_content: str, file_extension: str, filename: str) 
                 "error_count": error_count,
                 "warning_count": warning_count,
                 "total_components": parsed_data.get("statistics", {}).get("total_parts", 0) 
-                                   or parsed_data.get("statistics", {}).get("total_elements", 0)
+                                   or parsed_data.get("statistics", {}).get("total_elements", 0),
+                "quality_grade": quality_score.get("grade"),
+                "quality_score": quality_score.get("total_score")
             }
         }
     

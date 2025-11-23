@@ -112,8 +112,13 @@ class KicadParser:
             # 버전 추출
             version = KicadParser._find_value(parsed, 'version')
             
-            # 부품 (symbol_instances) 추출
+            # 부품 추출 (두 가지 방식 시도)
+            # 1. symbol_instances (hierarchical 구조)
             parts = KicadParser._extract_symbol_instances(parsed)
+            
+            # 2. symbol 태그 (flat 구조) - symbol_instances가 없으면 시도
+            if not parts:
+                parts = KicadParser._extract_symbols(parsed)
             
             # 시트 정보 추출
             sheets = KicadParser._extract_sheets(parsed)
@@ -262,7 +267,7 @@ class KicadParser:
     
     @staticmethod
     def _extract_symbol_instances(parsed: List) -> List[Dict[str, Any]]:
-        """symbol_instances에서 부품 정보 추출"""
+        """symbol_instances에서 부품 정보 추출 (hierarchical 구조)"""
         parts = []
         
         # symbol_instances 섹션 찾기
@@ -301,6 +306,74 @@ class KicadParser:
                     # 전원 심볼도 별도로 추가 (타입 표시)
                     part_info["type"] = "power_symbol"
                     parts.append(part_info)
+        
+        return parts
+    
+    @staticmethod
+    def _extract_symbols(parsed: List) -> List[Dict[str, Any]]:
+        """symbol 태그에서 부품 정보 추출 (flat 구조)"""
+        parts = []
+        
+        # parsed[0]이 'kicad_sch'이고, 나머지가 자식들
+        if not parsed or not isinstance(parsed, list) or len(parsed) == 0:
+            return parts
+        
+        # kicad_sch의 직접 자식 중 symbol 찾기
+        for item in parsed:
+            if not isinstance(item, list) or len(item) == 0:
+                continue
+            
+            if item[0] == 'symbol':
+                # (symbol (lib_id ...) (at ...) ...)
+                part_info = {
+                    "lib_id": "",
+                    "reference": "",
+                    "value": "",
+                    "footprint": "",
+                    "unit": 1,
+                    "position": {"x": 0, "y": 0, "rotation": 0},
+                    "type": "unknown"
+                }
+                
+                # lib_id 추출
+                lib_id = KicadParser._find_value(item, 'lib_id')
+                if lib_id:
+                    part_info["lib_id"] = lib_id
+                
+                # at (위치)
+                at_list = KicadParser._find_all(item, 'at')
+                if at_list and len(at_list[0]) >= 3:
+                    part_info["position"]["x"] = at_list[0][1]
+                    part_info["position"]["y"] = at_list[0][2]
+                    if len(at_list[0]) >= 4:
+                        part_info["position"]["rotation"] = at_list[0][3]
+                
+                # unit
+                unit = KicadParser._find_value(item, 'unit')
+                if unit:
+                    part_info["unit"] = unit
+                
+                # property에서 reference, value, footprint 추출
+                properties = KicadParser._find_all(item, 'property')
+                for prop in properties:
+                    if len(prop) >= 3:
+                        prop_name = prop[1]
+                        prop_value = prop[2]
+                        
+                        if prop_name == 'Reference':
+                            part_info["reference"] = prop_value
+                            part_info["name"] = prop_value
+                            part_info["type"] = KicadParser._identify_component_type(prop_value)
+                        elif prop_name == 'Value':
+                            part_info["value"] = prop_value
+                        elif prop_name == 'Footprint':
+                            part_info["footprint"] = prop_value
+                
+                # 전원 심볼 처리
+                if part_info["reference"].startswith("#"):
+                    part_info["type"] = "power_symbol"
+                
+                parts.append(part_info)
         
         return parts
     

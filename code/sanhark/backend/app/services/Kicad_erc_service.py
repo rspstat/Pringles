@@ -33,7 +33,9 @@ class KicadERCService:
                     [path, '--version'],
                     capture_output=True,
                     text=True,
-                    timeout=5
+                    timeout=5,
+                    encoding='utf-8',
+                    errors='replace'
                 )
                 if result.returncode == 0:
                     print(f"✅ KiCad CLI 발견: {path}")
@@ -100,11 +102,18 @@ class KicadERCService:
             
             print(f"🔍 ERC 실행: {' '.join(cmd)}")
             
+            # 환경변수에 UTF-8 강제 설정
+            env = os.environ.copy()
+            env['PYTHONIOENCODING'] = 'utf-8'
+            
             result = subprocess.run(
                 cmd,
                 capture_output=True,
                 text=True,
-                timeout=60
+                timeout=60,
+                encoding='utf-8',
+                errors='replace',
+                env=env
             )
             
             # 결과 파싱
@@ -193,11 +202,18 @@ class KicadERCService:
             
             print(f"🔍 DRC 실행: {' '.join(cmd)}")
             
+            # 환경변수에 UTF-8 강제 설정
+            env = os.environ.copy()
+            env['PYTHONIOENCODING'] = 'utf-8'
+            
             result = subprocess.run(
                 cmd,
                 capture_output=True,
                 text=True,
-                timeout=120  # PCB는 더 오래 걸릴 수 있음
+                timeout=120,  # PCB는 더 오래 걸릴 수 있음
+                encoding='utf-8',  # 🆕 추가
+                errors='replace',   # 🆕 디코딩 오류 무시
+                env=env
             )
             
             drc_result = {
