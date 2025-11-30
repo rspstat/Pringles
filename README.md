@@ -26,6 +26,7 @@
 ## 🔗 Link
 - [Notion](https://www.notion.so/Technical-Definition-Analysis-27183d64f09980dba4ccfc1c0c1e9a1a?source=copy_link)
 - [Github-Circuit-Data](https://github.com/rspstat/sch-brd-data-repository.git)
+- [KiCAD v9.0.6](https://www.kicad.org/download/windows/)
 
 <br/>
 
