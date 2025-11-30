@@ -211,6 +211,12 @@ export default function CircuitAnalysisChatbot() {
   };
 
   const handleFileClick = async () => {
+    // 🆕 이미 파일이 업로드되어 있으면 차단
+    if (uploadedFiles.length >= 1) {
+      alert('파일을 2개 이상 업로드할 수 없습니다.');
+      return;
+    }
+
     let chatId = currentChatId;
     if (!chatId) {
       try {
@@ -238,7 +244,7 @@ export default function CircuitAnalysisChatbot() {
     
     const input = document.createElement('input');
     input.type = 'file';
-    input.accept = '.txt,.pdf,.sch,.brd,.png,.jpg,.jpeg';
+    input.accept = '.txt,.pdf,.sch,.brd,.png,.jpg,.jpeg,.kicad_sch,.kicad_pcb';
     input.onchange = async (e) => {
       const file = e.target.files[0];
       if (file && chatId) {
@@ -255,6 +261,7 @@ export default function CircuitAnalysisChatbot() {
           }
         } catch (error) {
           console.error('파일 업로드 실패:', error);
+          alert('파일 업로드에 실패했습니다.');
         }
       }
     };
@@ -373,7 +380,19 @@ export default function CircuitAnalysisChatbot() {
     e.stopPropagation();
     setIsDragging(false);
     
+    // 🆕 이미 파일이 업로드되어 있으면 차단
+    if (uploadedFiles.length >= 1) {
+      alert('파일을 2개 이상 업로드할 수 없습니다.');
+      return;
+    }
+    
     const files = Array.from(e.dataTransfer.files);
+    
+    // 🆕 여러 파일 드롭 시에도 차단
+    if (files.length > 1) {
+      alert('파일을 2개 이상 업로드할 수 없습니다.');
+      return;
+    }
     
     let chatId = currentChatId;
     
@@ -415,11 +434,12 @@ export default function CircuitAnalysisChatbot() {
             id: response.data.id,
             name: file.name,
             url: response.data.url,
-            hasAnalysis: response.data.analysis?.success || false  // 🆕
+            hasAnalysis: response.data.analysis?.success || false
           }]);
         }
       } catch (error) {
         console.error('파일 업로드 에러:', file.name, error);
+        alert('파일 업로드에 실패했습니다.');
       }
     }
   };

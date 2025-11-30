@@ -1,0 +1,149 @@
+/* 차트 카드 공통 스타일 */
+.chart-card {
+  background: #27272a;
+  border-radius: 12px;
+  padding: 20px;
+  margin-bottom: 24px;
+}
+
+.chart-card h4 {
+  font-size: 16px;
+  font-weight: 600;
+  color: #f4f4f5;
+  margin: 0 0 20px 0;
+}
+
+/* 차트 범례 */
+.chart-legend {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+  gap: 12px;
+  margin-top: 20px;
+}
+
+.legend-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 12px;
+  background: #18181b;
+  border-radius: 6px;
+}
+
+.legend-color {
+  width: 12px;
+  height: 12px;
+  border-radius: 3px;
+  flex-shrink: 0;
+}
+
+.legend-label {
+  flex: 1;
+  font-size: 13px;
+  color: #d4d4d8;
+}
+
+.legend-value {
+  font-size: 13px;
+  font-weight: 600;
+  color: #f4f4f5;
+}
+
+/* 도넛 차트 */
+.donut-chart-container {
+  position: relative;
+}
+
+.donut-center {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  text-align: center;
+  pointer-events: none;
+}
+
+.donut-total {
+  font-size: 36px;
+  font-weight: 700;
+  color: #f4f4f5;
+  line-height: 1;
+}
+
+.donut-label {
+  font-size: 12px;
+  color: #a1a1aa;
+  margin-top: 2px;
+}
+
+/* 차트 통계 */
+.chart-stats {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  gap: 12px;
+  margin-top: 20px;
+}
+
+.stat-item {
+  padding: 16px;
+  background: #18181b;
+  border-radius: 8px;
+  border-left: 4px solid;
+}
+
+.stat-label {
+  font-size: 12px;
+  color: #a1a1aa;
+  margin-bottom: 8px;
+}
+
+.stat-value {
+  font-size: 24px;
+  font-weight: 700;
+  color: #f4f4f5;
+  line-height: 1;
+}
+
+.stat-percent {
+  font-size: 13px;
+  color: #a1a1aa;
+  margin-top: 4px;
+}
+
+/* 오류 없음 메시지 */
+.no-issues-message {
+  text-align: center;
+  padding: 40px 20px;
+}
+
+.no-issues-icon {
+  font-size: 64px;
+  margin-bottom: 16px;
+}
+
+.no-issues-message p {
+  font-size: 18px;
+  font-weight: 600;
+  color: #f4f4f5;
+  margin: 0 0 8px 0;
+}
+
+.no-issues-message span {
+  font-size: 14px;
+  color: #a1a1aa;
+}
+
+/* 반응형 */
+@media (max-width: 768px) {
+  .chart-legend {
+    grid-template-columns: 1fr;
+  }
+
+  .chart-stats {
+    grid-template-columns: 1fr;
+  }
+
+  .donut-total {
+    font-size: 28px;
+  }
+}

@@ -9,7 +9,7 @@ from .design_quality_scorer import calculate_design_quality
 from .circuit_graph_analyzer import analyze_circuit_graph
 
 
-def analyze_circuit_file(file_content: str, file_extension: str, filename: str) -> Dict[str, Any]:
+def analyze_circuit_file(file_content: str, file_extension: str, filename: str, file_path: str = None) -> Dict[str, Any]:
     """
     회로 파일 종합 분석 (EAGLE + KiCad 지원)
     
@@ -65,7 +65,7 @@ def analyze_circuit_file(file_content: str, file_extension: str, filename: str) 
         
         # 3. 회로 검증
         from .circuit_validator import CircuitValidator
-        validation_result = CircuitValidator.validate(parsed_data)
+        validation_result = CircuitValidator.validate(parsed_data, file_path=file_path)
         
         # 4. KiCad ERC 실행 (KiCad 파일인 경우)
         kicad_erc_result = None

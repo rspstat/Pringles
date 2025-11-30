@@ -43,13 +43,13 @@ export default function GraphVisualizationModal({ graphData, onClose }) {
     // 각 컴포넌트를 원형으로 배치
     const centerX = width / 2;
     const centerY = height / 2;
-    const maxRadius = Math.min(width, height) / 3;
+    const maxRadius = Math.min(width, height) / 2.5;
 
     let nodeIndex = 0;
     const nodePositions = {};
 
     components.forEach((component, compIndex) => {
-      const compRadius = maxRadius * (0.5 + 0.5 * (component.length / totalNodes));
+      const compRadius = maxRadius * (0.6 + 0.4 * (component.length / totalNodes));
       const angleOffset = (compIndex / components.length) * Math.PI * 2;
 
       component.forEach((node, i) => {
@@ -151,13 +151,13 @@ export default function GraphVisualizationModal({ graphData, onClose }) {
     if (!centrality || !centrality.most_central) return;
 
     const centerX = width / 2;
-    const centerY = height - 270;
+    const centerY = height / 2 + 5;
     const maxRadius = Math.min(width, height) / 2.5;
 
     ctx.fillStyle = '#d4d4d8';
     ctx.font = '14px sans-serif';
     ctx.textAlign = 'center';
-    ctx.fillText('부품 중심성 (상위 5개)', width / 2, 30);
+    ctx.fillText('부품 중심성 (상위 5개)', width / 2, 12);
 
     centrality.most_central.forEach(([part, score], index) => {
       const angle = (index / centrality.most_central.length) * Math.PI * 2 - Math.PI / 2;

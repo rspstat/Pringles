@@ -96,26 +96,49 @@ class DesignQualityScorer:
     
     @staticmethod
     def _score_electrical_integrity(validation: Dict, stats: Dict) -> Dict[str, Any]:
-        """전기적 무결성 점수 (40%)"""
+        """전기적 무결성 점수 (40%) - 개선 버전"""
         score = 100.0
         issues = []
         
         error_count = validation.get("summary", {}).get("error_count", 0)
         warning_count = validation.get("summary", {}).get("warning_count", 0)
         
-        # 오류/경고 감점
-        score -= error_count * 10  # 오류 1개당 -10점
-        score -= warning_count * 3  # 경고 1개당 -3점
+        # 🆕 개선된 감점 공식 (오류가 많아도 최소 점수 보장)
+        # 오류 개수에 따른 등급별 점수
+        if error_count == 0:
+            error_penalty = 0
+        elif error_count <= 5:
+            error_penalty = error_count * 8  # 최대 -40점
+        elif error_count <= 20:
+            error_penalty = 40 + (error_count - 5) * 2  # -40 ~ -70점
+        elif error_count <= 50:
+            error_penalty = 70 + (error_count - 20) * 0.5  # -70 ~ -85점
+        else:
+            error_penalty = 85  # 최대 -85점 (최소 15점 보장)
+        
+        score -= error_penalty
+        
+        # 경고 감점 (완화)
+        warning_penalty = min(warning_count * 1, 10)  # 최대 -10점
+        score -= warning_penalty
         
         if error_count > 0:
-            issues.append(f"심각한 전기적 오류 {error_count}개 발견")
+            if error_count >= 50:
+                issues.append(f"매우 심각한 전기적 오류 {error_count}개 발견 (긴급 수정 필요)")
+            elif error_count >= 20:
+                issues.append(f"심각한 전기적 오류 {error_count}개 발견")
+            elif error_count >= 5:
+                issues.append(f"전기적 오류 {error_count}개 발견")
+            else:
+                issues.append(f"경미한 전기적 오류 {error_count}개 발견")
+        
         if warning_count > 0:
             issues.append(f"전기적 경고 {warning_count}개 발견")
         
         # 전원 네트 확인
         power_symbols = stats.get("power_symbols", 0)
         if power_symbols == 0:
-            score -= 10
+            score -= 5  # -10 → -5로 완화
             issues.append("전원 심볼이 없습니다")
         
         # 정규화 (0~100)
@@ -335,16 +358,79 @@ class DesignQualityScorer:
         return 'D'
     
     @staticmethod
-    def _generate_recommendations(categories: Dict) -> List[str]:
-        """개선 권장사항 생성"""
-        recommendations = []
+    
+    @staticmethod
+    def _generate_recommendations(categories: Dict) -> List[Dict[str, Any]]:
+        """개선 권장사항 생성 (우선순위 + 예상 효과)"""
+        action_items = []
+        
+        category_names = {
+            "electrical_integrity": "전기적 무결성",
+            "component_selection": "부품 선택",
+            "design_complexity": "설계 복잡도",
+            "manufacturability": "제조 용이성",
+            "maintainability": "유지보수성"
+        }
         
         for cat_name, cat_data in categories.items():
-            if cat_data["score"] < 70:  # 70점 미만인 항목
-                recommendations.extend(cat_data.get("issues", []))
+            score = cat_data["score"]
+            issues = cat_data.get("issues", [])
+            
+            # 점수가 낮을수록 우선순위 높음
+            if score < 80:
+                for issue in issues:
+                    # 예상 개선 효과 계산
+                    impact_score = DesignQualityScorer._calculate_impact(cat_name, issue, score)
+                    
+                    action_items.append({
+                        "category": category_names.get(cat_name, cat_name),
+                        "category_key": cat_name,
+                        "issue": issue,
+                        "current_score": round(score, 1),
+                        "expected_improvement": impact_score,
+                        "priority": "high" if score < 60 else "medium" if score < 70 else "low",
+                        "quick_fix": DesignQualityScorer._is_quick_fix(issue)
+                    })
         
-        # 상위 5개만 반환
-        return recommendations[:5]
+        # 우선순위 정렬 (점수 낮은 것 + 개선 효과 큰 것)
+        action_items.sort(key=lambda x: (
+            0 if x["priority"] == "high" else 1 if x["priority"] == "medium" else 2,
+            -x["expected_improvement"]
+        ))
+        
+        # 상위 8개만 반환
+        return action_items[:8]
+    
+    @staticmethod
+    def _calculate_impact(category: str, issue: str, current_score: float) -> float:
+        """예상 개선 효과 계산"""
+        # 카테고리별 가중치
+        weight = DesignQualityScorer.WEIGHTS.get(category, 0.1)
+        
+        # 이슈 키워드 기반 영향도
+        high_impact_keywords = ["심각한", "없습니다", "과다", "매우"]
+        medium_impact_keywords = ["부족", "많음", "필요"]
+        
+        base_impact = 5.0  # 기본 개선 효과
+        
+        if any(keyword in issue for keyword in high_impact_keywords):
+            base_impact = 15.0
+        elif any(keyword in issue for keyword in medium_impact_keywords):
+            base_impact = 10.0
+        
+        # 현재 점수가 낮을수록 개선 효과 큼
+        score_multiplier = 1.0 + (100 - current_score) / 100
+        
+        # 가중치 적용
+        total_impact = base_impact * weight * score_multiplier * 100
+        
+        return round(min(total_impact, 20.0), 1)  # 최대 20점
+    
+    @staticmethod
+    def _is_quick_fix(issue: str) -> bool:
+        """빠른 수정 가능 여부"""
+        quick_fix_keywords = ["지정", "추가", "연결", "확인"]
+        return any(keyword in issue for keyword in quick_fix_keywords)
     
     @staticmethod
     def _generate_summary(total_score: float, grade: str, categories: Dict) -> Dict[str, Any]:

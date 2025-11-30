@@ -1,0 +1,333 @@
+/* 품질 점수 카드 강화 스타일 */
+
+.quality-main-section {
+  display: flex;
+  gap: 24px;
+  margin-bottom: 24px;
+  padding: 20px;
+  background: #18181b;
+  border-radius: 12px;
+}
+
+.score-circle-container {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 16px;
+}
+
+.score-circle {
+  margin-top: 50px;
+  width: 120px;
+  height: 120px;
+  border-radius: 50%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  box-shadow: 0 8px 24px rgba(59, 130, 246, 0.4);
+  margin-left: 30px;
+}
+
+.score-number {
+  font-size: 36px;
+  font-weight: 700;
+  color: white;
+}
+
+.score-grade {
+  font-size: 16px;
+  color: rgba(255, 255, 255, 0.95);
+  margin-top: 4px;
+}
+
+.score-description-mini {
+  max-width: 200px;
+  text-align: center;
+  margin-left: 30px;
+}
+
+.score-description-mini p {
+  font-size: 13px;
+  color: #a1a1aa;
+  margin: 0;
+  line-height: 1.4;
+}
+
+.radar-chart-container {
+  flex: 1;
+  min-height: 280px;
+  margin-bottom: -20px;
+}
+
+/* 강점/약점 */
+.strength-weakness {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 16px;
+  margin-bottom: 24px;
+}
+
+.strength-item,
+.weakness-item {
+  padding: 16px;
+  background: #18181b;
+  border-radius: 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.strength-item {
+  border-left: 4px solid #22c55e;
+}
+
+.weakness-item {
+  border-left: 4px solid #f59e0b;
+}
+
+.strength-item .label,
+.weakness-item .label {
+  font-size: 13px;
+  color: #a1a1aa;
+  font-weight: 500;
+}
+
+.strength-item .value,
+.weakness-item .value {
+  font-size: 15px;
+  color: #f4f4f5;
+  font-weight: 600;
+}
+
+/* 액션 아이템 */
+.action-items-section {
+  background: #18181b;
+  border-radius: 12px;
+  padding: 20px;
+  margin-bottom: 24px;
+  border-left: 4px solid #3b82f6;
+}
+
+.action-items-section h5 {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 16px;
+  font-weight: 600;
+  color: #f4f4f5;
+  margin: 0 0 16px 0;
+}
+
+.action-items-list {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  max-height: 400px;
+  overflow-y: auto;
+}
+
+.action-item {
+  padding: 16px;
+  background: #27272a;
+  border-radius: 8px;
+  border-left: 3px solid #3b82f6;
+}
+
+.action-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 12px;
+}
+
+.action-left {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.priority-badge {
+  padding: 4px 10px;
+  border-radius: 12px;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.quick-fix-badge {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 8px;
+  background: #ecfdf5;
+  color: #047857;
+  border-radius: 12px;
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.expected-improvement {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 10px;
+  background: #dbeafe;
+  color: #1e40af;
+  border-radius: 12px;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.action-content {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.action-category {
+  font-size: 12px;
+  color: #3b82f6;
+  font-weight: 600;
+}
+
+.action-issue {
+  font-size: 14px;
+  color: #d4d4d8;
+  line-height: 1.5;
+}
+
+/* 카테고리 상세 */
+.categories-detail {
+  background: #18181b;
+  border-radius: 12px;
+  padding: 20px;
+}
+
+.categories-detail h5 {
+  font-size: 16px;
+  font-weight: 600;
+  color: #f4f4f5;
+  margin: 0 0 16px 0;
+}
+
+.category-detail-item {
+  margin-bottom: 8px;
+}
+
+.category-detail-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 12px;
+  background: #27272a;
+  border-radius: 8px;
+  cursor: pointer;
+  transition: background 0.2s;
+}
+
+.category-detail-header:hover {
+  background: #3f3f46;
+}
+
+.category-detail-left {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.category-name {
+  font-size: 14px;
+  color: #f4f4f5;
+  font-weight: 500;
+}
+
+.category-detail-right {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.category-score {
+  font-size: 14px;
+  color: #a1a1aa;
+  font-weight: 600;
+  min-width: 45px;
+  text-align: right;
+}
+
+.category-bar-mini {
+  width: 100px;
+  height: 8px;
+  background: #18181b;
+  border-radius: 4px;
+  overflow: hidden;
+}
+
+.category-bar-fill {
+  height: 100%;
+  border-radius: 4px;
+  transition: width 0.3s ease;
+}
+
+.category-bar-fill.good {
+  background: linear-gradient(90deg, #10b981 0%, #22c55e 100%);
+}
+
+.category-bar-fill.warning {
+  background: linear-gradient(90deg, #f59e0b 0%, #fbbf24 100%);
+}
+
+.category-bar-fill.poor {
+  background: linear-gradient(90deg, #ef4444 0%, #f87171 100%);
+}
+
+.category-detail-content {
+  padding: 12px 12px 12px 40px;
+  background: #27272a;
+  border-radius: 0 0 8px 8px;
+  margin-top: -4px;
+}
+
+.category-issues {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+}
+
+.category-issues li {
+  font-size: 13px;
+  color: #a1a1aa;
+  padding: 6px 0;
+  padding-left: 16px;
+  position: relative;
+}
+
+.category-issues li::before {
+  content: "•";
+  position: absolute;
+  left: 0;
+  color: #71717a;
+}
+
+/* 반응형 */
+@media (max-width: 768px) {
+  .quality-main-section {
+    flex-direction: column;
+  }
+
+  .strength-weakness {
+    grid-template-columns: 1fr;
+  }
+
+  .action-header {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 8px;
+  }
+
+  .category-detail-right {
+    flex-direction: column;
+    align-items: flex-end;
+    gap: 4px;
+  }
+}

@@ -2,10 +2,20 @@ import React, { useState } from 'react';
 import { AlertCircle, CheckCircle, AlertTriangle, Info, X } from 'lucide-react';
 import './AnalysisDashboard.css';
 import GraphVisualizationModal from './Graphvisualizationmodal';
+import QualityScoreCard from './QualityScoreCard';
+import './QualityScoreCard.css';
+import StatisticsModal from './StatisticsModal';
+import './StatisticsModal.css';
 
 export default function AnalysisDashboard({ analysisData, onClose }) {
   const [showAllBom, setShowAllBom] = useState(false);
   const [showGraphModal, setShowGraphModal] = useState(false);
+  const [showStatisticsModal, setShowStatisticsModal] = useState(false);
+
+
+  if (!analysisData || !analysisData.success) {
+    return null;
+  }
 
   if (!analysisData || !analysisData.success) {
     return null;
@@ -35,9 +45,9 @@ export default function AnalysisDashboard({ analysisData, onClose }) {
       case 'caution':
         return '⚠️ 일부 주의사항이 있습니다';
       case 'warning':
-        return '⚠️ 경고가 발견되었습니다';
+        return '⚠️ 검토가 필요합니다.';
       case 'error':
-        return '🚨 오류가 발견되었습니다';
+        return '🚨 검토가 필요합니다.';
       default:
         return '분석 완료';
     }
@@ -67,13 +77,13 @@ export default function AnalysisDashboard({ analysisData, onClose }) {
                 <h3>{getStatusText()}</h3>
                 <div className="status-summary">
                   <span className="stat-item">
-                    <strong>{summary?.total_components || 0}</strong> 부품
+                    <strong>📊 {summary?.total_components || 0}</strong> 개의 부품 구성 
                   </span>
                   <span className="stat-item error">
-                    <strong>{summary?.error_count || 0}</strong> 오류
+                    <strong>🚨 {summary?.error_count || 0}</strong> 개의 논리적 오류
                   </span>
                   <span className="stat-item warning">
-                    <strong>{summary?.warning_count || 0}</strong> 경고
+                    <strong>⚠️ {summary?.warning_count || 0}</strong> 개의 구조적 오류
                   </span>
                 </div>
               </div>
@@ -91,49 +101,104 @@ export default function AnalysisDashboard({ analysisData, onClose }) {
                     </div>
                   ))}
                 </div>
+                
+                {/* 🆕 시각화 버튼 */}
+                <button 
+                  className="visualization-btn"
+                  onClick={() => setShowStatisticsModal(true)}
+                >
+                  <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor">
+                    <rect x="3" y="3" width="7" height="7"/>
+                    <rect x="14" y="3" width="7" height="7"/>
+                    <rect x="14" y="14" width="7" height="7"/>
+                    <rect x="3" y="14" width="7" height="7"/>
+                  </svg>
+                  <span>통계 그래프</span>
+                </button>
               </div>
             )}
 
-            {/* 오류 */}
-            {errors.length > 0 && (
+            {/* 🆕 논리적 오류 (KiCad ERC) */}
+            {validation?.logical_errors && Object.values(validation.logical_errors).some(arr => arr?.length > 0) && (
+              <div className="issues-card error-card">
+                <h4>
+                  <AlertCircle size={20} />
+                  🚨 논리적 오류 (KiCad ERC 검증)
+                </h4>
+                <div style={{
+                  maxHeight: '600px',
+                  overflowY: 'auto'
+                }}>
+                  <div className="issues-list">
+                    {Object.entries(validation.logical_errors).map(([category, issues]) => 
+                      issues?.map((error, idx) => (
+                        <div key={`${category}-${idx}`} className="issue-item">
+                          <div className="issue-header">
+                            <span className="issue-location">{error.location}</span>
+                            <span className="issue-title">{error.title}</span>
+                          </div>
+                          <p className="issue-message">{error.message}</p>
+                          <p className="issue-suggestion">💡 {error.suggestion}</p>
+                        </div>
+                      ))
+                    )}
+                  </div>
+                </div>
+              </div>
+            )}
+
+            {/* 🆕 구조적 오류 (IPC 표준) */}
+            {validation?.structural_errors && Object.values(validation.structural_errors).some(arr => arr?.length > 0) && (
+              <div className="issues-card warning-card">
+                <h4>
+                  <AlertTriangle size={20} />
+                  ⚠️ 구조적 오류 (IPC 표준 기반)
+                </h4>
+                <div style={{
+                  maxHeight: '600px',
+                  overflowY: 'auto'
+                }}>
+                  <div className="issues-list">
+                    {Object.entries(validation.structural_errors).map(([category, issues]) => 
+                      issues?.map((error, idx) => (
+                        <div key={`${category}-${idx}`} className="issue-item">
+                          <div className="issue-header">
+                            <span className="issue-location">{error.location}</span>
+                            <span className="issue-title">{error.title}</span>
+                          </div>
+                          <p className="issue-message">{error.message}</p>
+                          <p className="issue-suggestion">💡 {error.suggestion}</p>
+                        </div>
+                      ))
+                    )}
+                  </div>
+                </div>
+              </div>
+            )}
+
+            {/* 호환성: 기존 errors 배열 (논리적/구조적 없을 때만) */}
+            {errors.length > 0 && !validation?.logical_errors && (
               <div className="issues-card error-card">
                 <h4>
                   <AlertCircle size={20} />
                   오류 ({errors.length}개)
                 </h4>
-                <div className="issues-list">
-                  {errors.map((error, idx) => (
-                    <div key={idx} className="issue-item">
-                      <div className="issue-header">
-                        <span className="issue-location">{error.location}</span>
-                        <span className="issue-title">{error.title}</span>
+                <div style={{
+                  maxHeight: '400px',
+                  overflowY: 'auto'
+                }}>
+                  <div className="issues-list">
+                    {errors.map((error, idx) => (
+                      <div key={idx} className="issue-item">
+                        <div className="issue-header">
+                          <span className="issue-location">{error.location}</span>
+                          <span className="issue-title">{error.title}</span>
+                        </div>
+                        <p className="issue-message">{error.message}</p>
+                        <p className="issue-suggestion">💡 {error.suggestion}</p>
                       </div>
-                      <p className="issue-message">{error.message}</p>
-                      <p className="issue-suggestion">💡 {error.suggestion}</p>
-                    </div>
-                  ))}
-                </div>
-              </div>
-            )}
-
-            {/* 경고 */}
-            {warnings.length > 0 && (
-              <div className="issues-card warning-card">
-                <h4>
-                  <AlertTriangle size={20} />
-                  경고 ({warnings.length}개)
-                </h4>
-                <div className="issues-list">
-                  {warnings.map((warning, idx) => (
-                    <div key={idx} className="issue-item">
-                      <div className="issue-header">
-                        <span className="issue-location">{warning.location}</span>
-                        <span className="issue-title">{warning.title}</span>
-                      </div>
-                      <p className="issue-message">{warning.message}</p>
-                      <p className="issue-suggestion">💡 {warning.suggestion}</p>
-                    </div>
-                  ))}
+                    ))}
+                  </div>
                 </div>
               </div>
             )}
@@ -169,7 +234,7 @@ export default function AnalysisDashboard({ analysisData, onClose }) {
                 </div>
                 
                 <div style={{
-                    maxHeight: '550px',
+                    maxHeight: '600px',
                     overflowY: 'auto'
                 }}>
                   <table className="bom-table">
@@ -198,72 +263,11 @@ export default function AnalysisDashboard({ analysisData, onClose }) {
               </div>
             )}
 
-            {/* 품질 점수 카드 */}
+            {/* 품질 점수 카드 - 강화 버전 */}
             {analysisData.quality_score && analysisData.quality_score.success && (
-              <div className="quality-score-card">
-                <h4>📊 설계 품질 평가</h4>
-                
-                <div className="quality-score-main">
-                  <div className="score-circle">
-                    <div className="score-number">{analysisData.quality_score.total_score}</div>
-                    <div className="score-grade">등급 {analysisData.quality_score.grade}</div>
-                  </div>
-                  <div className="score-description">
-                    <p>{analysisData.quality_score.summary?.grade_description}</p>
-                    <div className="score-highlights">
-                      <span>강점: {analysisData.quality_score.summary?.strongest_category?.name} ({analysisData.quality_score.summary?.strongest_category?.score}점)</span>
-                      <span>약점: {analysisData.quality_score.summary?.weakest_category?.name} ({analysisData.quality_score.summary?.weakest_category?.score}점)</span>
-                    </div>
-                  </div>
-                </div>
-                
-                <div className="score-breakdown">
-                  <h5>카테고리별 점수</h5>
-                  {Object.entries(analysisData.quality_score.categories).map(([key, data]) => {
-                    const categoryNames = {
-                      'electrical_integrity': '전기적 무결성',
-                      'component_selection': '부품 선택',
-                      'design_complexity': '설계 복잡도',
-                      'manufacturability': '제조 용이성',
-                      'maintainability': '유지보수성'
-                    };
-                    
-                    return (
-                      <div key={key} className="score-category">
-                        <div className="score-header">
-                          <span className="score-label">{categoryNames[key]}</span>
-                          <span className="score-value">{data.score}점</span>
-                        </div>
-                        <div className="score-bar-container">
-                          <div 
-                            className={`score-bar ${data.status}`}
-                            style={{width: `${data.score}%`}}
-                          />
-                        </div>
-                        {data.issues && data.issues.length > 0 && (
-                          <ul className="score-issues">
-                            {data.issues.map((issue, idx) => (
-                              <li key={idx}>{issue}</li>
-                            ))}
-                          </ul>
-                        )}
-                      </div>
-                    );
-                  })}
-                </div>
-                
-                {analysisData.quality_score.recommendations && analysisData.quality_score.recommendations.length > 0 && (
-                  <div className="score-recommendations">
-                    <h5>💡 개선 권장사항</h5>
-                    <ul>
-                      {analysisData.quality_score.recommendations.map((rec, idx) => (
-                        <li key={idx}>{rec}</li>
-                      ))}
-                    </ul>
-                  </div>
-                )}
-              </div>  /* ← 여기서 품질 점수 카드 끝 */
+              <QualityScoreCard qualityScore={analysisData.quality_score} />
             )}
+
 
             {/* 🆕 그래프 시각화 버튼 - 품질 점수 카드 밖에 배치 */}
             {analysisData.graph_analysis && analysisData.graph_analysis.success && (
@@ -282,7 +286,7 @@ export default function AnalysisDashboard({ analysisData, onClose }) {
                   <line x1="7" y1="19" x2="10" y2="14"/>
                   <line x1="17" y1="19" x2="14" y2="14"/>
                 </svg>
-                <span>그래프 시각화</span>
+                <span>시각화 그래프</span>
               </button>
             )}
 
@@ -306,6 +310,15 @@ export default function AnalysisDashboard({ analysisData, onClose }) {
         <GraphVisualizationModal 
           graphData={analysisData.graph_analysis}
           onClose={() => setShowGraphModal(false)}
+        />
+      )}
+
+      {/* 🆕 통계 시각화 모달 */}
+      {showStatisticsModal && (
+        <StatisticsModal
+          stats={parsed_data?.statistics}
+          validation={validation}
+          onClose={() => setShowStatisticsModal(false)}
         />
       )}
     </>
