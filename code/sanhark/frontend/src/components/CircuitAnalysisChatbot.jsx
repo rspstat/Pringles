@@ -300,10 +300,10 @@ export default function CircuitAnalysisChatbot() {
             // 분석 데이터 저장
             setAnalysisData(analysisResult);
             
-            // 계층 구조 상태 업데이트 및 배너 표시 (1.5초 지연)
+            // 계층 구조 상태 업데이트 및 배너 표시 (3초 지연)
             setTimeout(() => {
               updateHierarchyState(analysisResult);
-            }, 1500);
+            }, 3000);
           }
         } else {
           alert('파일 업로드에 실패했습니다: ' + (response.error || '알 수 없는 오류'));
@@ -899,7 +899,7 @@ export default function CircuitAnalysisChatbot() {
           </button>
         </div>
 
-        {/* 계층 시트 부족 배너 (모달을 닫아도 추가 업로드 버튼 제공) */}
+        {/* 계층 시트 부족 배너 */}
         {pendingHierarchy?.missing_files?.length > 0 && (
           <div className="hierarchy-upload-banner">
             <div className="hierarchy-banner-text">
@@ -914,14 +914,6 @@ export default function CircuitAnalysisChatbot() {
                 ))}
               </div>
             </div>
-            <button 
-              className="hierarchy-upload-button"
-              onClick={handleUploadMissingSheets}
-              disabled={uploadingMissing}
-            >
-              <Upload size={16} />
-              {uploadingMissing ? '업로드 중...' : '추가 시트 업로드'}
-            </button>
           </div>
         )}
 
