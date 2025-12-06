@@ -1,6 +1,6 @@
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel
-from typing import Optional
+from typing import Optional, Dict, Any
 from app.database.supabase_db import get_supabase
 from app.services.gemini_service import get_ai_response_stream
 from fastapi.responses import StreamingResponse
@@ -20,6 +20,9 @@ class CreateRoomRequest(BaseModel):
 
 class UpdateRoomRequest(BaseModel):
     name: str
+
+class AnalysisRequest(BaseModel):
+    analysis_data: Dict[str, Any]
 
 # 채팅방 생성
 @router.post("/rooms")
@@ -225,9 +228,18 @@ async def send_message_stream(request: ChatRequest):
     # 스트리밍 응답 생성
     async def stream_response():
         full_response = ""
-        for chunk in get_ai_response_stream(message_with_content, conversation_history):
-            full_response += chunk
-            yield f"data: {json.dumps({'text': chunk})}\n\n"
+        try:
+            async for chunk in get_ai_response_stream(message_with_content, conversation_history):
+                full_response += chunk
+                yield f"data: {json.dumps({'text': chunk})}\n\n"
+        except Exception as e:
+            print(f"❌ Gemini API 오류: {e}")
+            # API 키가 없으면 분석 결과만 반환
+            if analysis_summary:
+                full_response = f"[분석 결과]\n{analysis_summary}\n\n💡 AI 응답을 위해서는 Gemini API 키가 필요합니다.\n환경 변수 'GOOGLE_API_KEY'를 설정해주세요."
+            else:
+                full_response = "응답 생성 중 오류가 발생했습니다. Gemini API 키를 확인해주세요."
+            yield f"data: {json.dumps({'text': full_response})}\n\n"
         
         # 완료 후 DB에 저장
         ai_msg = {
@@ -251,3 +263,74 @@ async def get_messages(room_id: str):
         .order("created_at", desc=False)\
         .execute()
     return {"success": True, "data": response.data}
+
+
+# 🆕 채팅방 분석 결과 저장
+@router.post("/rooms/{room_id}/analysis")
+async def save_room_analysis(room_id: str, request: AnalysisRequest):
+    supabase = get_supabase()
+    
+    try:
+        # 기존 분석 결과 확인
+        existing = supabase.table("room_analysis")\
+            .select("*")\
+            .eq("room_id", room_id)\
+            .execute()
+        
+        analysis_data = request.analysis_data
+        
+        if existing.data:
+            # 업데이트
+            response = supabase.table("room_analysis")\
+                .update({
+                    "analysis_data": json.dumps(analysis_data),
+                    "updated_at": "now()"
+                })\
+                .eq("room_id", room_id)\
+                .execute()
+        else:
+            # 새로 생성
+            response = supabase.table("room_analysis")\
+                .insert({
+                    "room_id": room_id,
+                    "analysis_data": json.dumps(analysis_data)
+                })\
+                .execute()
+        
+        return {"success": True, "data": response.data[0] if response.data else {}}
+    except Exception as e:
+        print(f"분석 결과 저장 오류: {e}")
+        raise HTTPException(status_code=500, detail=str(e))
+
+
+# 🆕 채팅방 분석 결과 조회
+@router.get("/rooms/{room_id}/analysis")
+async def get_room_analysis(room_id: str):
+    supabase = get_supabase()
+    
+    try:
+        response = supabase.table("room_analysis")\
+            .select("*")\
+            .eq("room_id", room_id)\
+            .execute()
+        
+        if not response.data:
+            raise HTTPException(status_code=404, detail="분석 결과 없음")
+        
+        analysis_record = response.data[0]
+        analysis_data = analysis_record.get("analysis_data")
+        
+        # JSON 문자열이면 파싱
+        if isinstance(analysis_data, str):
+            analysis_data = json.loads(analysis_data)
+        
+        return {
+            "success": True,
+            "data": analysis_data,
+            "updated_at": analysis_record.get("updated_at")
+        }
+    except HTTPException:
+        raise
+    except Exception as e:
+        print(f"분석 결과 조회 오류: {e}")
+        raise HTTPException(status_code=500, detail=str(e))

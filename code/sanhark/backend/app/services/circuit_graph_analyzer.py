@@ -9,6 +9,46 @@ from collections import defaultdict, deque
 import heapq
 
 
+def summarize_error_message(error_type: str, error_message: str, severity: str = "warning") -> str:
+    """
+    🆕 오류 메시지를 간단한 요약으로 변환
+    
+    예: "U1과 U2의 출력 핀 충돌" -> "출력 충돌"
+        "R_EMPTY: 값이 없음" -> "값 없음"
+        "C_NO_FOOT: 풋프린트가 없음" -> "풋프린트 없음"
+    """
+    # 오류 타입별 간단한 요약
+    summary_map = {
+        "출력 충돌": "🔴 출력 충돌",
+        "전원 쇼트": "⚡ 전원 쇼트",
+        "값 없음": "⚠️ 값 없음",
+        "값이 없음": "⚠️ 값 없음",
+        "풋프린트 없음": "📦 풋프린트 없음",
+        "missing_value": "⚠️ 값 없음",
+        "missing_footprint": "📦 풋프린트 없음",
+        "power_short": "⚡ 전원 쇼트",
+        "output_conflict": "🔴 출력 충돌",
+    }
+    
+    # 오류 타입에서 키워드 찾기
+    for key, summary in summary_map.items():
+        if key.lower() in error_type.lower() or key.lower() in error_message.lower():
+            return summary
+    
+    # 메시지에서 핵심 추출
+    if "값" in error_message and "없" in error_message:
+        return "⚠️ 값 없음"
+    elif "풋프린트" in error_message or "footprint" in error_message.lower():
+        return "📦 풋프린트 없음"
+    elif "출력" in error_message or "output" in error_message.lower():
+        return "🔴 출력 충돌"
+    elif "전원" in error_message or "power" in error_message.lower():
+        return "⚡ 전원 쇼트"
+    
+    # 기본값
+    return "⚠️ 오류"
+
+
 class CircuitGraph:
     """회로 그래프 표현"""
     
@@ -91,33 +131,43 @@ class CircuitGraphAnalyzer:
                     graph.add_net(net_name, connected_parts)
         
         elif file_format == "kicad":
-            # KiCad 형식 - symbol_instances 기반 연결 추정
-            # 같은 시트의 부품들을 연결된 것으로 간주
-            parts_by_sheet = {}
-            
-            for part in parts:
-                part_name = part.get("name") or part.get("reference")
-                if not part_name:
-                    continue
-                
-                # 전원 심볼 제외
-                if part_name.startswith("#PWR") or part_name.startswith("#FLG"):
-                    continue
-                
-                # path에서 시트 정보 추출
-                path = part.get("path", "")
-                # path 형식: "/시트UUID/부품UUID" 또는 "/부품UUID"
-                sheet_path = "/".join(path.split("/")[:-1]) if "/" in path else "/"
-                
-                if sheet_path not in parts_by_sheet:
-                    parts_by_sheet[sheet_path] = []
-                parts_by_sheet[sheet_path].append(part_name)
-            
-            # 같은 시트의 부품들을 net으로 연결
-            for sheet_path, sheet_parts in parts_by_sheet.items():
-                if len(sheet_parts) >= 2:
-                    net_name = f"sheet_{hash(sheet_path) % 10000}"
-                    graph.add_net(net_name, sheet_parts)
+            nets = parsed_data.get("nets", [])
+
+            if nets:
+                # 명시적 net 연결 사용 (node 리스트 기반)
+                for net in nets:
+                    net_name = net.get("name") or f"net_{net.get('code', '')}"
+                    connections = net.get("connections", [])
+                    connected_parts = []
+
+                    for conn in connections:
+                        ref = conn.get("part") or conn.get("ref")
+                        if not ref:
+                            continue
+                        # 전원/플래그 심볼 제외
+                        if isinstance(ref, str) and ref.startswith("#"):
+                            continue
+                        connected_parts.append(ref)
+
+                    if len(connected_parts) >= 2:
+                        graph.add_net(net_name, connected_parts)
+            else:
+                # fallback: 같은 시트의 부품을 묶어 연결 (기존 로직)
+                parts_by_sheet = {}
+                for part in parts:
+                    part_name = part.get("name") or part.get("reference")
+                    if not part_name:
+                        continue
+                    if part_name.startswith("#PWR") or part_name.startswith("#FLG"):
+                        continue
+                    path = part.get("path", "")
+                    sheet_path = "/".join(path.split("/")[:-1]) if "/" in path else "/"
+                    parts_by_sheet.setdefault(sheet_path, []).append(part_name)
+
+                for sheet_path, sheet_parts in parts_by_sheet.items():
+                    if len(sheet_parts) >= 2:
+                        net_name = f"sheet_{hash(sheet_path) % 10000}"
+                        graph.add_net(net_name, sheet_parts)
         
         return graph
     
@@ -424,14 +474,155 @@ class CircuitGraphAnalyzer:
             "diameter": diameter,
             "clustering_coefficient": round(clustering_coefficient, 4)
         }
+    
+    @staticmethod
+    def extract_components_with_positions(graph: CircuitGraph, validation_data: Dict[str, Any] = None) -> List[Dict[str, Any]]:
+        """
+        🆕 부품의 위치 정보와 함께 추출 (위치 기반 시각화용)
+        검증 데이터와 함께 오류 상태도 포함
+        
+        Args:
+            graph: CircuitGraph 객체
+            validation_data: 검증 결과 (logical_errors, structural_errors 포함)
+        
+        Returns:
+            [
+                {
+                    "name": "R1",
+                    "type": "resistor",
+                    "value": "10k",
+                    "x": 100,
+                    "y": 50,
+                    "package": "0603",
+                    "hasError": False,
+                    "errorType": None,
+                    "errorMessage": None
+                },
+                ...
+            ]
+        """
+        components = []
+        
+        # 오류 부품 인덱싱 (빠른 조회용)
+        error_parts = {}
+        if validation_data:
+            # 논리적 오류 부품 수집
+            logical_errors = validation_data.get("logical_errors", {})
+            for category, issues in logical_errors.items():
+                if isinstance(issues, list):
+                    for issue in issues:
+                        # 오류에 포함된 부품명 추출 (형식에 따라 다를 수 있음)
+                        parts_in_error = []
+                        
+                        # 메시지에서 부품명 추출 시도
+                        msg = issue.get("message", "")
+                        if "U1" in msg or "U2" in msg:
+                            if "U1" in msg:
+                                parts_in_error.append("U1")
+                            if "U2" in msg:
+                                parts_in_error.append("U2")
+                        
+                        # issue가 특정 부품 정보 포함하는 경우
+                        if "part" in issue:
+                            parts_in_error.append(issue["part"])
+                        if "parts" in issue:
+                            parts_in_error.extend(issue["parts"])
+                        
+                        for part_name in parts_in_error:
+                            if part_name not in error_parts:
+                                error_parts[part_name] = {
+                                    "hasError": True,
+                                    "errorType": issue.get("title", category),
+                                    "errorSeverity": issue.get("severity", "warning"),
+                                    "errorMessage": msg
+                                }
+            
+            # 구조적 오류 부품 수집
+            structural_errors = validation_data.get("structural_errors", {})
+            for category, issues in structural_errors.items():
+                if isinstance(issues, list):
+                    for issue in issues:
+                        # 구조적 오류는 특정 부품에 대한 오류 (예: R_EMPTY)
+                        part_name = None
+                        
+                        # 부품명 추출 시도
+                        if isinstance(issue, dict):
+                            part_name = issue.get("part")
+                            if not part_name:
+                                msg = issue.get("message", "")
+                                # "R_EMPTY: 값이 없음" 형식에서 추출
+                                if ":" in msg:
+                                    part_name = msg.split(":")[0].strip()
+                        
+                        if part_name and part_name not in error_parts:
+                            error_parts[part_name] = {
+                                "hasError": True,
+                                "errorType": issue.get("title", category) if isinstance(issue, dict) else category,
+                                "errorSeverity": issue.get("severity", "warning") if isinstance(issue, dict) else "warning",
+                                "errorMessage": issue.get("message", "") if isinstance(issue, dict) else str(issue)
+                            }
+        
+        # 부품 정보 생성
+        for part_name, part_data in graph.nodes.items():
+            # 위치 정보 추출
+            position = part_data.get("position", {})
+            
+            if isinstance(position, dict):
+                x = position.get("x", 0)
+                y = position.get("y", 0)
+            else:
+                x = 0
+                y = 0
+            
+            # 숫자 변환
+            try:
+                x = float(x) if x else 0
+                y = float(y) if y else 0
+            except (ValueError, TypeError):
+                x = 0
+                y = 0
+            
+            # 오류 정보 포함
+            error_info = error_parts.get(part_name, {
+                "hasError": False,
+                "errorType": None,
+                "errorSeverity": None,
+                "errorMessage": None,
+                "errorSummary": None
+            })
+            
+            # 🆕 오류 요약 생성 (표시용 짧은 메시지)
+            error_summary = None
+            if error_info.get("hasError"):
+                error_summary = summarize_error_message(
+                    error_info.get("errorType", ""),
+                    error_info.get("errorMessage", ""),
+                    error_info.get("errorSeverity", "warning")
+                )
+            
+            component = {
+                "name": part_name,
+                "type": part_data.get("type", "component"),
+                "value": part_data.get("value", ""),
+                "x": x,
+                "y": y,
+                "package": part_data.get("footprint") or part_data.get("package", ""),
+                "reference": part_data.get("reference", part_name),
+                **error_info,
+                "errorSummary": error_summary  # 🆕 짧은 요약 추가
+            }
+            components.append(component)
+        
+        return components
 
 
-def analyze_circuit_graph(parsed_data: Dict[str, Any]) -> Dict[str, Any]:
+def analyze_circuit_graph(parsed_data: Dict[str, Any], validation_data: Dict[str, Any] = None) -> Dict[str, Any]:
     """
     회로 그래프 종합 분석
     
     Args:
         parsed_data: 파싱된 회로 데이터
+        validation_data: 🆕 검증 결과 (오류 부품 강조용)
     
     Returns:
         {
@@ -441,7 +632,8 @@ def analyze_circuit_graph(parsed_data: Dict[str, Any]) -> Dict[str, Any]:
             "critical_path": {...},
             "centrality": {...},
             "cycles": {...},
-            "network_metrics": {...}
+            "network_metrics": {...},
+            "components_with_positions": [...]  # 오류 정보 포함
         }
     """
     try:
@@ -461,6 +653,12 @@ def analyze_circuit_graph(parsed_data: Dict[str, Any]) -> Dict[str, Any]:
         cycles = CircuitGraphAnalyzer.detect_cycles(graph)
         network_metrics = CircuitGraphAnalyzer.calculate_network_metrics(graph)
         
+        # 🆕 부품 위치 정보 추출 (검증 데이터 포함)
+        components_with_positions = CircuitGraphAnalyzer.extract_components_with_positions(
+            graph, 
+            validation_data=validation_data
+        )
+        
         return {
             "success": True,
             "graph_stats": {
@@ -472,7 +670,9 @@ def analyze_circuit_graph(parsed_data: Dict[str, Any]) -> Dict[str, Any]:
             "critical_path": critical_path,
             "centrality": centrality,
             "cycles": cycles,
-            "network_metrics": network_metrics
+            "network_metrics": network_metrics,
+            "components_with_positions": components_with_positions,
+            "wires": parsed_data.get("wires", [])  # 🆕 와이어 정보 추가
         }
     
     except Exception as e:

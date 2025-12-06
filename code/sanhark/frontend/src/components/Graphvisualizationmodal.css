@@ -158,3 +158,132 @@
     opacity: 1;
   }
 }
+
+/* 🆕 부품 상세 정보 팝업 */
+.component-detail-popup {
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  background: rgba(0, 0, 0, 0.7);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  z-index: 3000;
+  animation: fadeIn 0.2s ease;
+}
+
+.component-detail-content {
+  background: #18181b;
+  border-radius: 12px;
+  padding: 24px;
+  max-width: 450px;
+  width: 90%;
+  border: 1px solid #27272a;
+  box-shadow: 0 20px 60px rgba(0, 0, 0, 0.8);
+  animation: slideUp 0.3s ease;
+  position: relative;
+}
+
+.component-detail-content .close-btn {
+  position: absolute;
+  top: 12px;
+  right: 12px;
+  background: none;
+  border: none;
+  color: #a1a1aa;
+  cursor: pointer;
+  padding: 4px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 4px;
+  transition: all 0.2s;
+}
+
+.component-detail-content .close-btn:hover {
+  background: #27272a;
+  color: #d4d4d8;
+}
+
+.detail-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 16px;
+  padding-bottom: 12px;
+  border-bottom: 1px solid #27272a;
+}
+
+.detail-header h3 {
+  margin: 0;
+  font-size: 18px;
+  font-weight: 600;
+  color: #f4f4f5;
+}
+
+.error-badge {
+  display: inline-block;
+  padding: 4px 12px;
+  background: #ef4444;
+  color: white;
+  border-radius: 6px;
+  font-size: 11px;
+  font-weight: 600;
+  text-transform: uppercase;
+}
+
+.detail-body {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.detail-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 16px;
+}
+
+.detail-row.error {
+  padding: 8px;
+  background: #27272a;
+  border-radius: 6px;
+  border-left: 3px solid #ef4444;
+}
+
+.detail-label {
+  color: #a1a1aa;
+  font-size: 13px;
+  font-weight: 500;
+  min-width: 80px;
+}
+
+.detail-value {
+  color: #d4d4d8;
+  font-size: 13px;
+  word-break: break-word;
+  text-align: right;
+  flex: 1;
+}
+
+.detail-value.error {
+  color: #fca5a5;
+}
+
+.error-divider {
+  height: 1px;
+  background: #27272a;
+  margin: 8px 0;
+}
+
+@keyframes fadeIn {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}

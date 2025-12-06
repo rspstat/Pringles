@@ -74,7 +74,7 @@ function QualityScoreCard({ qualityScore }) {
 
   return (
     <div className="quality-score-card">
-      <h4>📊 설계 품질 평가</h4>
+      <h4>설계 품질 평가</h4>
       
       {/* 메인 점수 + 레이더 차트 */}
       <div className="quality-main-section">
@@ -121,13 +121,13 @@ function QualityScoreCard({ qualityScore }) {
       {/* 강점/약점 */}
       <div className="strength-weakness">
         <div className="strength-item">
-          <span className="label">💪 강점</span>
+          <span className="label">강점</span>
           <span className="value">
             {summary.strongest_category.name} ({summary.strongest_category.score}점)
           </span>
         </div>
         <div className="weakness-item">
-          <span className="label">⚠️ 약점</span>
+          <span className="label">약점</span>
           <span className="value">
             {summary.weakest_category.name} ({summary.weakest_category.score}점)
           </span>

@@ -1,11 +1,11 @@
 import React, { useState, useEffect } from 'react';
-import { MessageSquare, Search, Library, Code, Zap, Menu, Send, Mic, Paperclip, ChevronRight, ChevronDown, FileText } from 'lucide-react';
+import { MessageSquare, Search, Library, Code, Zap, Menu, Send, Mic, Paperclip, ChevronRight, ChevronDown, FileText, Upload, AlertTriangle } from 'lucide-react';
 import './CircuitAnalysisChatbot.css';
 import LoginModal from './LoginModal';
 import ChatHistory from './ChatHistory';
-import { createChatRoom, getChatRooms, sendMessage, getMessages, deleteChatRoom, updateChatRoomName, getRoomFiles } from '../services/api';
+import { createChatRoom, getChatRooms, sendMessage, getMessages, deleteChatRoom, updateChatRoomName, getRoomFiles, saveRoomAnalysis, getRoomAnalysis } from '../services/api';
 import { sendMessageStream } from '../services/api';
-import { uploadFile } from '../services/api';
+import { uploadFile, uploadFiles, uploadHierarchicalSheets } from '../services/api';
 import ReactMarkdown from 'react-markdown';
 import remarkMath from 'remark-math';
 import rehypeKatex from 'rehype-katex';
@@ -29,6 +29,8 @@ export default function CircuitAnalysisChatbot() {
   const [storageOpen, setStorageOpen] = useState(false);
   const [analysisData, setAnalysisData] = useState(null);
   const [showAnalysis, setShowAnalysis] = useState(false);
+  const [pendingHierarchy, setPendingHierarchy] = useState(null); // 계층 시트 부족 상태 유지
+  const [uploadingMissing, setUploadingMissing] = useState(false);
 
   const [showChatHistory, setShowChatHistory] = useState(() => {
     const saved = localStorage.getItem('showChatHistory');
@@ -57,10 +59,10 @@ export default function CircuitAnalysisChatbot() {
                 if (content.includes('[첨부된 파일]')) {
                   const fileMatches = content.match(/- (.+?):/g);
                   if (fileMatches) {
-                    const fileNames = fileMatches.map(match => 
+                    const fileNames = fileMatches.map(match =>
                       match.replace('- ', '').replace(':', '').trim()
                     ).join(', ');
-                    filePrefix = ` 📎 ${fileNames}`;
+                    filePrefix = ` ${fileNames}`;
                   }
                   content = content.split('[첨부된 파일]')[0].trim();
                 }
@@ -136,7 +138,7 @@ export default function CircuitAnalysisChatbot() {
     let displayMessage = inputMessage;
     if (uploadedFiles.length > 0) {
       const fileNames = uploadedFiles.map(f => `\`${f.name}\``).join(', ');
-      displayMessage = `${inputMessage}\n\n📎 ${fileNames}`;
+      displayMessage = `${inputMessage}\n\n[파일] ${fileNames}`;
     }
 
     const userMessage = {
@@ -211,9 +213,9 @@ export default function CircuitAnalysisChatbot() {
   };
 
   const handleFileClick = async () => {
-    // 🆕 이미 파일이 업로드되어 있으면 차단
-    if (uploadedFiles.length >= 1) {
-      alert('파일을 2개 이상 업로드할 수 없습니다.');
+    // 🆕 이미 파일이 2개 업로드되어 있으면 차단
+    if (uploadedFiles.length >= 2) {
+      alert('최대 2개의 파일(.kicad_sch + .kicad_pcb)까지 업로드할 수 있습니다.');
       return;
     }
 
@@ -245,19 +247,34 @@ export default function CircuitAnalysisChatbot() {
     const input = document.createElement('input');
     input.type = 'file';
     input.accept = '.txt,.pdf,.sch,.brd,.png,.jpg,.jpeg,.kicad_sch,.kicad_pcb';
+    input.multiple = true;  // 여러 파일 선택 허용
     input.onchange = async (e) => {
-      const file = e.target.files[0];
-      if (file && chatId) {
+      const files = Array.from(e.target.files);
+      
+      // 업로드 후 총 파일 수가 2개를 초과하면 차단
+      if (uploadedFiles.length + files.length > 2) {
+        alert('최대 2개의 파일(.kicad_sch + .kicad_pcb)까지 업로드할 수 있습니다.');
+        return;
+      }
+      
+      if (files.length > 0 && chatId) {
         try {
-          const response = await uploadFile(chatId, file);
+          // 🆕 모든 파일을 한 번에 업로드 (SCH + PCB 병합 분석)
+          const response = await uploadFiles(chatId, files);
           if (response.success) {
-            const newFile = {
-              id: response.data.id,
+            // 모든 파일을 uploadedFiles에 추가
+            const newFiles = files.map(file => ({
+              id: response.data.id,  // 병합 분석 결과 ID
               name: file.name,
-              url: response.data.url,
-              hasAnalysis: response.data.analysis?.success || false
-            };
-            setUploadedFiles(prev => [...prev, newFile]);
+              url: response.data.storage_url || '',
+              hasAnalysis: !!response.data.analysis
+            }));
+            setUploadedFiles(prev => [...prev, ...newFiles]);
+            
+            // 분석 결과가 있으면 모달 표시
+            if (response.data.analysis) {
+              console.log('분석 결과 수신:', response.data.analysis);
+            }
           }
         } catch (error) {
           console.error('파일 업로드 실패:', error);
@@ -277,8 +294,13 @@ export default function CircuitAnalysisChatbot() {
 
   const handleSelectChat = async (chatId) => {
       setCurrentChatId(chatId);
+      setUploadedFiles([]);  // 🆕 파일 목록 초기화
+      setPendingHierarchy(null);  // 🆕 계층 상태 초기화
+      setAnalysisData(null);  // 🆕 분석 데이터 초기화
+      setShowAnalysis(false);  // 🆕 분석 뷰 초기화
       
       try {
+        // 메시지 로드
         const response = await getMessages(chatId);
         if (response.success) {
           const formattedMessages = response.data.map(msg => {
@@ -300,7 +322,7 @@ export default function CircuitAnalysisChatbot() {
                 )];
                 
                 const fileNames = uniqueFiles.map(f => `\`${f}\``).join(', ');
-                content = userText ? `${userText}\n\n📎 ${fileNames}` : `📎 ${fileNames}`;
+                content = userText ? `${userText}\n\n[파일] ${fileNames}` : `[파일] ${fileNames}`;
               } else {
                 content = userText;
               }
@@ -316,8 +338,17 @@ export default function CircuitAnalysisChatbot() {
           });
           setMessages(formattedMessages);
         }
+
+        // 🆕 분석 결과 로드
+        const { getRoomAnalysis } = await import('../services/api');
+        const analysisResponse = await getRoomAnalysis(chatId);
+        if (analysisResponse.success && analysisResponse.data) {
+          setAnalysisData(analysisResponse.data);
+          setShowAnalysis(true);
+          updateHierarchyState(analysisResponse.data);
+        }
       } catch (error) {
-        console.error('메시지 로드 실패:', error);
+        console.error('메시지/분석 로드 실패:', error);
       }
     };
 
@@ -350,6 +381,9 @@ export default function CircuitAnalysisChatbot() {
         setMessages([]);
         setUploadedFiles([]);
         setCurrentChatId(newChat.id);
+        setPendingHierarchy(null);  // 🆕 계층 상태 초기화
+        setAnalysisData(null);  // 🆕 분석 데이터 초기화
+        setShowAnalysis(false);  // 🆕 분석 뷰 초기화
         setChatHistory(prev => [newChat, ...prev]);
         setShowChatHistory(true);
       }
@@ -380,17 +414,17 @@ export default function CircuitAnalysisChatbot() {
     e.stopPropagation();
     setIsDragging(false);
     
-    // 🆕 이미 파일이 업로드되어 있으면 차단
-    if (uploadedFiles.length >= 1) {
-      alert('파일을 2개 이상 업로드할 수 없습니다.');
+    // 🆕 이미 파일이 2개 업로드되어 있으면 차단
+    if (uploadedFiles.length >= 2) {
+      alert('최대 2개의 파일(.kicad_sch + .kicad_pcb)까지 업로드할 수 있습니다.');
       return;
     }
     
     const files = Array.from(e.dataTransfer.files);
     
-    // 🆕 여러 파일 드롭 시에도 차단
-    if (files.length > 1) {
-      alert('파일을 2개 이상 업로드할 수 없습니다.');
+    // 🆕 업로드 후 총 파일 수가 2개를 초과하면 차단
+    if (uploadedFiles.length + files.length > 2) {
+      alert('최대 2개의 파일(.kicad_sch + .kicad_pcb)까지 업로드할 수 있습니다.');
       return;
     }
     
@@ -425,22 +459,28 @@ export default function CircuitAnalysisChatbot() {
       }
     }
     
-    for (const file of files) {
-      try {
-        const response = await uploadFile(chatId, file);
+    try {
+      // 🆕 모든 파일을 한 번에 업로드 (SCH + PCB 병합 분석)
+      const response = await uploadFiles(chatId, files);
+      
+      if (response.success) {
+        // 모든 파일을 uploadedFiles에 추가
+        const newFiles = files.map(file => ({
+          id: response.data.id,
+          name: file.name,
+          url: response.data.storage_url || '',
+          hasAnalysis: !!response.data.analysis
+        }));
+        setUploadedFiles(prev => [...prev, ...newFiles]);
         
-        if (response.success) {
-          setUploadedFiles(prev => [...prev, {
-            id: response.data.id,
-            name: file.name,
-            url: response.data.url,
-            hasAnalysis: response.data.analysis?.success || false
-          }]);
+        // 분석 결과가 있으면 모달 표시
+        if (response.data.analysis) {
+          console.log('분석 결과 수신:', response.data.analysis);
         }
-      } catch (error) {
-        console.error('파일 업로드 에러:', file.name, error);
-        alert('파일 업로드에 실패했습니다.');
       }
+    } catch (error) {
+      console.error('파일 업로드 에러:', error);
+      alert('파일 업로드에 실패했습니다.');
     }
   };
 
@@ -455,7 +495,7 @@ export default function CircuitAnalysisChatbot() {
 
   const handleShowAnalysis = async (message) => {
     try {
-      console.log('📊 분석 요청:', message);
+      console.log('분석 요청:', message);
       const filesResponse = await getRoomFiles(message.roomId || currentChatId);
       
       if (filesResponse.success && filesResponse.data.length > 0) {
@@ -478,13 +518,56 @@ export default function CircuitAnalysisChatbot() {
         }
         
         if (fileWithAnalysis) {
-          console.log('✅ 분석 결과 찾음:', fileWithAnalysis.file_name);
-          const analysisResult = typeof fileWithAnalysis.analysis_result === 'string' 
+          console.log('분석 결과 찾음 (fileWithAnalysis):', fileWithAnalysis);
+          console.log('파일명(name):', fileWithAnalysis.name || fileWithAnalysis.display_name || fileWithAnalysis.file_name);
+          let analysisResult = typeof fileWithAnalysis.analysis_result === 'string' 
             ? JSON.parse(fileWithAnalysis.analysis_result) 
             : fileWithAnalysis.analysis_result;
           
+          // 중첩된 validation 구조 펼치기
+          if (analysisResult.validation && !analysisResult.logical_errors) {
+            const validation = analysisResult.validation;
+            analysisResult = {
+              ...analysisResult,
+              logical_errors: validation.logical_errors || {},
+              structural_errors: validation.structural_errors || {},
+              errors: validation.errors || [],
+              warnings: validation.warnings || [],
+              info: validation.info || [],
+              summary: analysisResult.summary || validation.summary || {}
+            };
+          }
+          
+          // parsed_data에 통계/ BOM/ 그래프/품질점수가 있는 경우 top-level로 올리기
+          try {
+            const pd = analysisResult.parsed_data || {};
+            if (!analysisResult.statistics && pd.statistics) {
+              analysisResult.statistics = pd.statistics;
+            }
+            if (!analysisResult.bom && pd.bom) {
+              analysisResult.bom = pd.bom;
+            }
+            if (!analysisResult.graph_analysis && pd.graph_analysis) {
+              analysisResult.graph_analysis = pd.graph_analysis;
+            }
+            if (!analysisResult.quality_score && analysisResult.quality_score == null && pd.quality_score) {
+              analysisResult.quality_score = pd.quality_score;
+            }
+          } catch (e) {
+            console.warn('정규화 중 parsed_data lifting 실패:', e);
+          }
+          console.log('정규화된 분석 결과:', analysisResult);
           setAnalysisData(analysisResult);
           setShowAnalysis(true);
+          updateHierarchyState(analysisResult);
+          // 🆕 분석 결과 저장
+          try {
+            if (currentChatId) {
+              await saveRoomAnalysis(currentChatId, analysisResult);
+            }
+          } catch (err) {
+            console.warn('분석 결과 저장 실패:', err);
+          }
         } else {
           alert('분석 결과를 찾을 수 없습니다.');
         }
@@ -498,6 +581,82 @@ export default function CircuitAnalysisChatbot() {
   const startResizing = React.useCallback(() => {
     setIsResizing(true);
   }, []);
+
+  // 계층 시트 부족 상태를 배너에서 유지
+  const updateHierarchyState = React.useCallback((analysis) => {
+    const hw = analysis?.hierarchical_warning;
+    const status = hw?.status || {};
+
+    if (status?.missing_files && status.missing_files.length > 0) {
+      setPendingHierarchy({
+        message: hw?.message || '추가 시트가 필요합니다.',
+        missing_files: status.missing_files,
+        required_sheets: hw?.required_sheets || status.required_files || [],
+        note: hw?.note || '부족한 시트를 올리면 다시 통합 분석합니다.'
+      });
+      return;
+    }
+
+    if (status?.ready_for_merge) {
+      setPendingHierarchy(null);
+    }
+  }, []);
+
+  // 부족한 계층 시트 업로드 버튼 핸들러 (모달 닫힌 뒤에도 접근 가능)
+  const handleUploadMissingSheets = () => {
+    if (!currentChatId) {
+      alert('채팅방이 없습니다. 먼저 파일을 업로드해 주세요.');
+      return;
+    }
+
+    const input = document.createElement('input');
+    input.type = 'file';
+    input.accept = '.kicad_sch,.sch';
+    input.multiple = true;
+
+    input.onchange = async (e) => {
+      const files = Array.from(e.target.files || []);
+      if (files.length === 0) return;
+
+      setUploadingMissing(true);
+      try {
+        const res = await uploadHierarchicalSheets(currentChatId, files);
+        if (!res || !res.success) {
+          alert(res?.message || res?.error || '추가 시트 업로드에 실패했습니다.');
+          return;
+        }
+
+        // 병합 분석이 완료되면 새 결과를 바로 보여줌
+        if (res.analysis) {
+          setAnalysisData(res.analysis);
+          setShowAnalysis(true);
+          updateHierarchyState(res.analysis);
+          // 🆕 분석 결과 저장
+          try {
+            await saveRoomAnalysis(currentChatId, res.analysis);
+          } catch (err) {
+            console.warn('분석 결과 저장 실패:', err);
+          }
+        } else if (res.missing_files) {
+          setPendingHierarchy((prev) => ({
+            ...(prev || {}),
+            missing_files: res.missing_files,
+            message: res.message || (prev && prev.message) || '추가 시트가 더 필요합니다.',
+          }));
+        } else {
+          // 기본 성공 응답 (분석은 아직 없음)
+          alert(res.message || '추가 시트를 업로드했습니다. 분석을 곧 재시도합니다.');
+        }
+      } catch (error) {
+        console.error('추가 시트 업로드 실패:', error);
+        alert(error?.message || '추가 시트 업로드에 실패했습니다.');
+      } finally {
+        setUploadingMissing(false);
+      }
+    };
+
+    input.click();
+  };
 
   const stopResizing = React.useCallback(() => {
     setIsResizing(false);
@@ -636,6 +795,32 @@ export default function CircuitAnalysisChatbot() {
             </svg>
           </button>
         </div>
+
+        {/* 계층 시트 부족 배너 (모달을 닫아도 추가 업로드 버튼 제공) */}
+        {pendingHierarchy?.missing_files?.length > 0 && (
+          <div className="hierarchy-upload-banner">
+            <div className="hierarchy-banner-text">
+              <div className="hierarchy-banner-title">
+                <AlertTriangle size={18} />
+                <span>계층 회로 추가 시트가 필요합니다.</span>
+              </div>
+              <p className="hierarchy-banner-message">{pendingHierarchy.message}</p>
+              <div className="hierarchy-missing-list">
+                {pendingHierarchy.missing_files.map((file) => (
+                  <span key={file} className="missing-chip">{file}</span>
+                ))}
+              </div>
+            </div>
+            <button 
+              className="hierarchy-upload-button"
+              onClick={handleUploadMissingSheets}
+              disabled={uploadingMissing}
+            >
+              <Upload size={16} />
+              {uploadingMissing ? '업로드 중...' : '추가 시트 업로드'}
+            </button>
+          </div>
+        )}
 
         <div className="chat-area">
           {messages.length === 0 ? (

@@ -547,3 +547,99 @@
 .visualization-btn svg {
   stroke-width: 2;
 }
+
+/* 🆕 계층 구조 경고 스타일 */
+.hierarchical-warning {
+  display: flex;
+  gap: 12px;
+  padding: 16px;
+  margin-bottom: 16px;
+  border-radius: 12px;
+  border-left: 4px solid #f59e0b;
+  background: rgba(245, 158, 11, 0.05);
+  color: #fbbf24;
+}
+
+.hierarchical-warning.incomplete {
+  border-left-color: #f59e0b;
+  background: rgba(245, 158, 11, 0.05);
+  color: #fbbf24;
+}
+
+.hierarchical-warning.complete {
+  border-left-color: #10b981;
+  background: rgba(16, 185, 129, 0.05);
+  color: #6ee7b7;
+}
+
+.hierarchical-warning svg {
+  flex-shrink: 0;
+  margin-top: 2px;
+}
+
+.warning-content {
+  flex: 1;
+}
+
+.warning-content h4 {
+  margin: 0 0 8px 0;
+  font-size: 14px;
+  font-weight: 600;
+  color: inherit;
+}
+
+.warning-content p {
+  margin: 0 0 12px 0;
+  font-size: 13px;
+  line-height: 1.5;
+  color: inherit;
+}
+
+.missing-files {
+  margin: 12px 0;
+  padding: 8px;
+  background: rgba(0, 0, 0, 0.2);
+  border-radius: 6px;
+}
+
+.missing-files strong {
+  display: block;
+  font-size: 13px;
+  margin-bottom: 6px;
+  color: #fbbf24;
+}
+
+.missing-files ul {
+  margin: 0;
+  padding-left: 20px;
+  font-size: 12px;
+  line-height: 1.6;
+}
+
+.missing-files li {
+  margin: 4px 0;
+}
+
+.instruction {
+  margin: 8px 0 0 0 !important;
+  font-size: 12px;
+  font-weight: 500;
+  color: #fbbf24;
+  padding: 6px 0;
+  border-top: 1px solid rgba(251, 191, 36, 0.2);
+}
+
+.merge-complete {
+  margin: 8px 0;
+  padding: 8px;
+  background: rgba(16, 185, 129, 0.15);
+  border-radius: 6px;
+  border-left: 3px solid #10b981;
+}
+
+.merge-complete p {
+  margin: 0 !important;
+  color: #6ee7b7;
+  font-size: 13px;
+  font-weight: 500;
+}

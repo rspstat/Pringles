@@ -80,10 +80,14 @@ def analyze_circuit_file(file_content: str, file_extension: str, filename: str, 
         if ext_lower in ['.sch', '.kicad_sch', 'kicad_sch']:
             bom = generate_bom(parsed_data)
         
-        # 🆕 그래프 분석 (회로도만)
+        # 🆕 그래프 분석 (회로도 + PCB 모두 지원) - 검증 데이터와 함께
         graph_analysis = None
-        if ext_lower in ['.sch', '.kicad_sch', 'kicad_sch']:
-            graph_analysis = analyze_circuit_graph(parsed_data)
+        # SCH 파일 또는 PCB 파일이면 그래프 분석 수행
+        if ext_lower in ['.sch', '.kicad_sch', 'kicad_sch', '.kicad_pcb', 'kicad_pcb']:
+            graph_analysis = analyze_circuit_graph(
+                parsed_data,
+                validation_data=validation_result.get("validation", validation_result)
+            )
         
         # 품질 점수 계산
         quality_score = calculate_design_quality({
@@ -106,6 +110,7 @@ def analyze_circuit_file(file_content: str, file_extension: str, filename: str, 
             "bom": bom,
             "graph_analysis": graph_analysis,  # 🆕 추가
             "quality_score": quality_score,
+            "statistics": parsed_data.get("statistics", {}),  # 최상위 레벨에도 통계 추가
             "analyzed_at": datetime.now().isoformat(),
             "summary": {
                 "file_type": parsed_data.get("file_type"),
@@ -337,23 +342,27 @@ def generate_bom(parsed_data: Dict[str, Any]) -> Dict[str, Any]:
     bom_dict = {}
     
     for part in parts:
-        # 전원 심볼 제외
-        if part.get("type") == "power_symbol":
+        # 전원 심볼, 가상 심볼 제외
+        part_type = part.get("type", "unknown")
+        ref = part.get("reference", "") or part.get("name", "")
+        
+        # 제외 조건: power_symbol, power, gnd, flag 타입 또는 '#'로 시작하는 레퍼런스
+        if part_type in ["power_symbol", "power", "gnd", "flag"] or (ref and ref.startswith("#")):
             continue
         
         # KiCad와 EAGLE 호환
-        part_type = part.get("deviceset") or part.get("value") or "Unknown"
+        part_type_display = part.get("deviceset") or part.get("value") or "Unknown"
         value = part.get("value", "")
         package = part.get("device") or part.get("footprint") or ""
         name = part.get("name") or part.get("reference") or ""
         
         # 키 생성 (타입-값-패키지)
-        key = f"{part_type}_{value}_{package}".strip('_')
+        key = f"{part_type_display}_{value}_{package}".strip('_')
         
         if key not in bom_dict:
             bom_dict[key] = {
                 "designator_prefix": name[0] if name else "?",
-                "type": part_type,
+                "type": part_type_display,
                 "value": value if value else "N/A",
                 "package": package if package else "N/A",
                 "designators": [],
@@ -384,7 +393,7 @@ def format_analysis_for_ai(analysis_result: Dict[str, Any]) -> str:
     AI 프롬프트용으로 분석 결과 포맷팅
     
     Args:
-        analysis_result: analyze_circuit_file의 반환값
+        analysis_result: analyze_circuit_file의 반환값 또는 CircuitValidator.validate() 결과
     
     Returns:
         AI에게 전달할 포맷된 문자열
@@ -392,6 +401,78 @@ def format_analysis_for_ai(analysis_result: Dict[str, Any]) -> str:
     if not analysis_result.get("success"):
         return f"파일 분석 실패: {analysis_result.get('error', 'Unknown error')}"
     
+    # 새로운 CircuitValidator 형식 지원
+    if "summary" in analysis_result:
+        summary = analysis_result.get("summary", {})
+        
+        output = []
+        output.append("=== 회로 파일 자동 분석 결과 ===\n")
+        
+        # 기본 정보
+        output.append(f"분석 소스: {summary.get('source', 'unknown')}")
+        output.append(f"전체 상태: {summary.get('overall_status', 'unknown')}")
+        output.append(f"심각도: {'🔴 심각' if summary.get('has_critical') else '🟡 경고' if summary.get('total_warnings', 0) > 0 else '🟢 정상'}\n")
+        
+        # 통계 요약
+        output.append(f"--- 문제 요약 ---")
+        output.append(f"Critical 문제: {summary.get('total_critical', 0)}개")
+        output.append(f"Errors: {summary.get('total_errors', summary.get('error_count', 0))}개")
+        output.append(f"Warnings: {summary.get('total_warnings', summary.get('warning_count', 0))}개")
+        output.append(f"Info: {summary.get('total_info', summary.get('info_count', 0))}개")
+        output.append(f"총 문제: {summary.get('total_issues', 0)}개\n")
+        
+        # Errors (최대 5개)
+        errors = analysis_result.get("errors", [])
+        if errors:
+            output.append(f"--- 🚨 주요 오류 ---")
+            for i, error in enumerate(errors[:5], 1):
+                output.append(f"{i}. [{error.get('severity', 'unknown')}] {error.get('title', '')}")
+                output.append(f"   위치: {error.get('location', 'N/A')}")
+                output.append(f"   문제: {error.get('message', '')}")
+                output.append(f"   해결: {error.get('suggestion', '')}")
+                output.append("")
+            if len(errors) > 5:
+                output.append(f"... 외 {len(errors) - 5}개 오류\n")
+        
+        # Warnings (최대 3개)
+        warnings = analysis_result.get("warnings", [])
+        if warnings:
+            output.append(f"--- ⚠️ 주요 경고 ---")
+            for i, warning in enumerate(warnings[:3], 1):
+                output.append(f"{i}. [{warning.get('severity', 'unknown')}] {warning.get('title', '')}")
+                output.append(f"   {warning.get('message', '')}")
+                output.append("")
+            if len(warnings) > 3:
+                output.append(f"... 외 {len(warnings) - 3}개 경고\n")
+        
+        # 상세 분류 (있으면)
+        logical_errors = analysis_result.get("logical_errors", {})
+        structural_errors = analysis_result.get("structural_errors", {})
+        
+        if logical_errors or structural_errors:
+            output.append(f"--- 📋 상세 분류 ---")
+            for category, items in logical_errors.items():
+                if items:
+                    output.append(f"논리적 오류 - {category}: {len(items)}개")
+            for category, items in structural_errors.items():
+                if items:
+                    output.append(f"구조적 오류 - {category}: {len(items)}개")
+            output.append("")
+        
+        # 종합 평가
+        if summary.get('has_critical'):
+            output.append(f"--- 종합 평가 ---")
+            output.append(f"🚨 심각한 문제가 발견되었습니다. 수정이 필요합니다.")
+        elif summary.get('total_warnings', 0) > 0:
+            output.append(f"--- 종합 평가 ---")
+            output.append(f"⚠️ 경고가 있습니다. 검토 권장합니다.")
+        else:
+            output.append(f"--- 종합 평가 ---")
+            output.append(f"✅ 문제 없음")
+        
+        return "\n".join(output)
+    
+    # 기존 형식 지원 (하위호환성)
     parsed = analysis_result.get("parsed_data", {})
     validation = analysis_result.get("validation", {})
     summary = analysis_result.get("summary", {})

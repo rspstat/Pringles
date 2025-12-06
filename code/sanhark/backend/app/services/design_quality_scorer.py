@@ -103,6 +103,41 @@ class DesignQualityScorer:
         error_count = validation.get("summary", {}).get("error_count", 0)
         warning_count = validation.get("summary", {}).get("warning_count", 0)
         
+        # 🔥 치명적(CRITICAL) 오류 체크 - 전원 단락 등
+        has_critical = False
+        all_issues = []
+        
+        # 새로운 구조: logical_errors와 structural_errors가 딕셔너리
+        logical_errors_dict = validation.get("logical_errors", {})
+        if isinstance(logical_errors_dict, dict):
+            # 모든 카테고리의 이슈 수집
+            for category, issues_list in logical_errors_dict.items():
+                if isinstance(issues_list, list):
+                    all_issues.extend(issues_list)
+        
+        structural_errors_dict = validation.get("structural_errors", {})
+        if isinstance(structural_errors_dict, dict):
+            for category, issues_list in structural_errors_dict.items():
+                if isinstance(issues_list, list):
+                    all_issues.extend(issues_list)
+        
+        for issue in all_issues:
+            if isinstance(issue, dict):
+                if issue.get("severity") == "critical":
+                    has_critical = True
+                    break
+        
+        # 치명적 오류가 있으면 전기적 무결성 점수를 0점으로 설정
+        if has_critical:
+            score = 0.0
+            issues.append("⚠️ 치명적 전기적 오류 발견 (전원 단락, 출력 충돌 등) - 즉시 수정 필요")
+            return {
+                "score": 0.0,
+                "max_score": 100,
+                "issues": issues,
+                "status": "critical"
+            }
+        
         # 🆕 개선된 감점 공식 (오류가 많아도 최소 점수 보장)
         # 오류 개수에 따른 등급별 점수
         if error_count == 0:

@@ -222,6 +222,17 @@ export const getFileContent = async (fileId) => {  // filePath → fileId
   }
 };
 
+// 파일 분석 데이터 조회
+export const getFileAnalysis = async (fileId) => {
+  try {
+    const response = await fetch(`${API_BASE_URL}/storage/files/${fileId}/analysis`);
+    return await response.json();
+  } catch (error) {
+    console.error('파일 분석 조회 실패:', error);
+    return { success: false, error: error.message };
+  }
+};
+
 // 파일 삭제
 export const deleteStorageFile = async (fileId) => {  // filePath → fileId
   try {
@@ -231,6 +242,107 @@ export const deleteStorageFile = async (fileId) => {  // filePath → fileId
     return await response.json();
   } catch (error) {
     console.error('파일 삭제 실패:', error);
+    return { success: false, error: error.message };
+  }
+};
+
+// 다중 파일 업로드 (FormData에 files: List[UploadFile])
+export const uploadFiles = async (roomId, files) => {
+  console.log('uploadFiles start - roomId:', roomId, 'files:', files.length);
+  
+  try {
+    const formData = new FormData();
+    formData.append('room_id', roomId);
+    files.forEach((file) => formData.append('files', file));
+
+    console.log('FormData ready');
+
+    const response = await fetch(`${API_BASE_URL}/upload/`, {
+      method: 'POST',
+      body: formData
+    });
+
+    console.log('Response received - status:', response.status);
+
+    if (!response.ok) {
+      console.log('Response failure - status:', response.status);
+      const err = await response.json().catch(() => ({}));
+      throw new Error(err.detail || '파일 업로드 실패');
+    }
+
+    const jsonData = await response.json();
+    console.log('JSON parsed:', jsonData);
+    
+    // 전역 변수에 저장
+    window.__lastUploadResponse = jsonData;
+    
+    return jsonData;
+  } catch (error) {
+    console.error('uploadFiles error:', error.message);
+    return { success: false, error: error.message };
+  }
+};
+
+// 계층 회로의 추가 시트 업로드 전용 엔드포인트
+export const uploadHierarchicalSheets = async (roomId, files) => {
+  try {
+    const formData = new FormData();
+    files.forEach((file) => formData.append('files', file));
+
+    const response = await fetch(`${API_BASE_URL}/upload/submit-hierarchical/${roomId}`, {
+      method: 'POST',
+      body: formData
+    });
+
+    if (!response.ok) {
+      const err = await response.json().catch(() => ({}));
+      throw new Error(err.detail || '계층 시트 업로드 실패');
+    }
+
+    return await response.json();
+  } catch (error) {
+    console.error('💥 uploadHierarchicalSheets 에러:', error.message);
+    return { success: false, error: error.message };
+  }
+};
+
+// 🆕 채팅방 분석 결과 저장
+export const saveRoomAnalysis = async (roomId, analysisData) => {
+  try {
+    const response = await fetch(`${API_BASE_URL}/chat/rooms/${roomId}/analysis`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({ analysis_data: analysisData })
+    });
+
+    if (!response.ok) {
+      throw new Error('분석 결과 저장 실패');
+    }
+
+    return await response.json();
+  } catch (error) {
+    console.error('분석 결과 저장 에러:', error);
+    return { success: false, error: error.message };
+  }
+};
+
+// 🆕 채팅방 분석 결과 조회
+export const getRoomAnalysis = async (roomId) => {
+  try {
+    const response = await fetch(`${API_BASE_URL}/chat/rooms/${roomId}/analysis`);
+
+    if (!response.ok) {
+      if (response.status === 404) {
+        return { success: true, data: null }; // 분석 결과 없음
+      }
+      throw new Error('분석 결과 조회 실패');
+    }
+
+    return await response.json();
+  } catch (error) {
+    console.error('분석 결과 조회 에러:', error);
     return { success: false, error: error.message };
   }
 };

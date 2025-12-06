@@ -63,7 +63,7 @@ export function ComponentDistributionChart({ stats }) {
 
   return (
     <div className="chart-card">
-      <h4>📊 부품 구성 비율</h4>
+      <h4>부품 구성 비율</h4>
       <ResponsiveContainer width="100%" height={320}>
         <PieChart>
           <Pie
@@ -134,9 +134,9 @@ export function ErrorDistributionChart({ validation }) {
   if (totalIssues === 0) {
     return (
       <div className="chart-card">
-        <h4>🎯 오류 분포</h4>
+        <h4>오류 분포</h4>
         <div className="no-issues-message">
-          <div className="no-issues-icon">✅</div>
+          <div className="no-issues-icon">OK</div>
           <p>오류가 없습니다!</p>
           <span>완벽한 회로입니다</span>
         </div>
@@ -167,7 +167,7 @@ export function ErrorDistributionChart({ validation }) {
 
   return (
     <div className="chart-card">
-      <h4>🎯 오류 분포</h4>
+      <h4>오류 분포</h4>
       <div className="donut-chart-container">
         <ResponsiveContainer width="100%" height={320}>
           <PieChart>

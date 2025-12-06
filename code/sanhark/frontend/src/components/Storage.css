@@ -347,6 +347,79 @@
   background: #52525b;
 }
 
+/* 분석 리포트 스타일 */
+.analysis-report {
+  padding: 16px;
+  font-size: 14px;
+}
+
+.analysis-summary {
+  margin-bottom: 20px;
+  padding: 12px;
+  background: #27272a;
+  border-left: 4px solid #3b82f6;
+  border-radius: 4px;
+}
+
+.analysis-summary h3 {
+  margin: 0 0 8px 0;
+  font-size: 14px;
+  font-weight: 600;
+  color: #e4e4e7;
+}
+
+.analysis-summary p {
+  margin: 0;
+  color: #a1a1aa;
+  line-height: 1.5;
+}
+
+.analysis-section {
+  margin-bottom: 20px;
+}
+
+.analysis-section h4 {
+  margin: 0 0 12px 0;
+  font-size: 13px;
+  font-weight: 600;
+  color: #e4e4e7;
+}
+
+.analysis-section.errors {
+  border-left: 3px solid #ef4444;
+  padding-left: 12px;
+}
+
+.analysis-section.warnings {
+  border-left: 3px solid #f59e0b;
+  padding-left: 12px;
+}
+
+.analysis-section.info {
+  border-left: 3px solid #10b981;
+  padding-left: 12px;
+}
+
+.analysis-item {
+  margin-bottom: 12px;
+  padding: 8px;
+  background: #27272a;
+  border-radius: 4px;
+}
+
+.analysis-item strong {
+  color: #f4f4f5;
+  display: block;
+  margin-bottom: 4px;
+}
+
+.analysis-item p {
+  margin: 4px 0 0 0;
+  color: #a1a1aa;
+  font-size: 13px;
+  line-height: 1.4;
+}
+
 @media (max-width: 768px) {
   .storage-container {
     max-width: 100%;
