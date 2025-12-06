@@ -11,10 +11,10 @@ class DesignQualityScorer:
     
     # 카테고리별 가중치 (합 = 1.0)
     WEIGHTS = {
-        "electrical_integrity": 0.40,   # 전기적 무결성 (가장 중요)
-        "component_selection": 0.20,    # 부품 선택
-        "design_complexity": 0.15,      # 설계 복잡도
-        "manufacturability": 0.15,      # 제조 용이성
+        "electrical_integrity": 0.25,   # 전기적 무결성 (25%)
+        "component_selection": 0.25,    # 부품 선택 (25%)
+        "design_complexity": 0.20,      # 설계 복잡도 (20%)
+        "manufacturability": 0.20,      # 제조 용이성 (20%)
         "maintainability": 0.10         # 유지보수성
     }
     

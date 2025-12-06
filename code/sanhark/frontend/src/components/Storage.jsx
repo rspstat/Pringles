@@ -3,7 +3,7 @@ import { ChevronDown, ChevronRight, FileText, MessageSquare, Trash2, X } from 'l
 import './Storage.css';
 import { getChatRooms, getStorageFiles, deleteStorageFile, getFileContent, getMessages, getFileAnalysis } from '../services/api';
 
-export default function Storage({ onSelectChat, onClose }) {
+export default function Storage({ onSelectChat, onClose, onShowAnalysis }) {
   const [expandedSections, setExpandedSections] = useState({
     chats: false,
     files: false
@@ -11,9 +11,6 @@ export default function Storage({ onSelectChat, onClose }) {
   const [chatHistory, setChatHistory] = useState([]);
   const [uploadedFiles, setUploadedFiles] = useState([]);
   const [loading, setLoading] = useState(true);
-  const [selectedFile, setSelectedFile] = useState(null);
-  const [fileContent, setFileContent] = useState('');
-  const [analysisData, setAnalysisData] = useState(null);
   const [loadingContent, setLoadingContent] = useState(false);
 
   useEffect(() => {
@@ -24,7 +21,6 @@ export default function Storage({ onSelectChat, onClose }) {
   try {
     setLoading(true);
     
-    // 채팅방 로드
     const chatsResponse = await getChatRooms();
         if (chatsResponse.success) {
         const chatsWithPreviews = await Promise.all(
@@ -37,7 +33,6 @@ export default function Storage({ onSelectChat, onClose }) {
                 if (firstMsg) {
                     let content = firstMsg.content;
                     
-                    // 파일명 추출
                     let fileNames = '';
                     if (content.includes('[첨부된 파일]')) {
                     const fileMatches = content.match(/- (.+?):/g);
@@ -61,7 +56,6 @@ export default function Storage({ onSelectChat, onClose }) {
         setChatHistory(chatsWithPreviews);
         }
         
-        // 파일 로드
         const filesResponse = await getStorageFiles();
         if (filesResponse.success) {
         setUploadedFiles(filesResponse.data);
@@ -83,41 +77,70 @@ export default function Storage({ onSelectChat, onClose }) {
   };
 
     const handleFileClick = async (file) => {
-    setSelectedFile(file);
     setLoadingContent(true);
-    setFileContent('');
-    setAnalysisData(null);
     
     try {
-        // 분석 결과 조회 (파일에 analysis가 있는 경우)
         if (file.has_analysis) {
             const analysisResponse = await getFileAnalysis(file.id);
             if (analysisResponse.success && analysisResponse.data) {
-                // data가 문자열이면 파싱, 객체면 그대로 사용
                 let parsedData = analysisResponse.data;
                 if (typeof parsedData === 'string') {
                     parsedData = JSON.parse(parsedData);
                 }
-                setAnalysisData(parsedData);
+                
+                // 중첩된 validation 구조 펼치기
+                if (parsedData.validation && !parsedData.logical_errors) {
+                    const validation = parsedData.validation;
+                    parsedData = {
+                        ...parsedData,
+                        logical_errors: validation.logical_errors || {},
+                        structural_errors: validation.structural_errors || {},
+                        errors: validation.errors || [],
+                        warnings: validation.warnings || [],
+                        info: validation.info || [],
+                        summary: parsedData.summary || validation.summary || {}
+                    };
+                }
+                
+                // parsed_data에 통계/ BOM/ 그래프/품질점수가 있는 경우 top-level로 올리기
+                try {
+                    const pd = parsedData.parsed_data || {};
+                    if (!parsedData.statistics && pd.statistics) {
+                        parsedData.statistics = pd.statistics;
+                    }
+                    if (!parsedData.bom && pd.bom) {
+                        parsedData.bom = pd.bom;
+                    }
+                    if (!parsedData.graph_analysis && pd.graph_analysis) {
+                        parsedData.graph_analysis = pd.graph_analysis;
+                    }
+                    if (!parsedData.quality_score && parsedData.quality_score == null && pd.quality_score) {
+                        parsedData.quality_score = pd.quality_score;
+                    }
+                } catch (e) {
+                    console.warn('정규화 중 parsed_data lifting 실패:', e);
+                }
+                
                 console.log('분석 결과 로드됨:', parsedData);
+                onClose();
+                if (onShowAnalysis) {
+                    onShowAnalysis(parsedData);
+                }
             } else {
-                console.warn('분석 결과 없음:', analysisResponse.error);
-                setFileContent('분석 결과를 찾을 수 없습니다.');
+                alert('분석 결과를 찾을 수 없습니다.');
             }
         } else {
-            // 분석이 없으면 파일 내용 표시
-            const response = await getFileContent(file.id);
-            setFileContent(response.success ? response.content : '파일을 불러올 수 없습니다.');
+            alert('이 파일은 분석 결과가 없습니다.');
         }
     } catch (error) {
         console.error('파일 또는 분석 로드 오류:', error);
-        setFileContent('오류가 발생했습니다.');
+        alert('오류가 발생했습니다.');
     } finally {
         setLoadingContent(false);
     }
     };
 
-    const handleDeleteFile = async (fileId, e) => {  // fileName → fileId
+    const handleDeleteFile = async (fileId, e) => {
     e.stopPropagation();
     
     const file = uploadedFiles.find(f => f.id === fileId);
@@ -126,9 +149,6 @@ export default function Storage({ onSelectChat, onClose }) {
     const response = await deleteStorageFile(fileId);
     if (response.success) {
         setUploadedFiles(prev => prev.filter(f => f.id !== fileId));
-        if (selectedFile?.id === fileId) {
-        setSelectedFile(null);
-        }
     } else {
         alert('파일 삭제에 실패했습니다.');
     }
@@ -173,13 +193,12 @@ export default function Storage({ onSelectChat, onClose }) {
       </div>
 
       <div className="storage-content">
-                {/* 업로드된 파일 */}
         <div className="storage-section">
           <button className="section-header" onClick={() => toggleSection('files')}>
             <div className="section-title">
               {expandedSections.files ? <ChevronDown size={20} /> : <ChevronRight size={20} />}
               <FileText size={20} />
-              <span>업로드된 파일</span>
+              <span>업로드된 파일 분석 리포트 내역</span>
               <span className="count">({uploadedFiles.length})</span>
             </div>
           </button>
@@ -210,7 +229,6 @@ export default function Storage({ onSelectChat, onClose }) {
           )}
         </div>
         
-        {/* 채팅 내역 */}
         <div className="storage-section">
           <button className="section-header" onClick={() => toggleSection('chats')}>
             <div className="section-title">
@@ -246,81 +264,6 @@ export default function Storage({ onSelectChat, onClose }) {
           )}
         </div>
       </div>
-
-      {/* 파일 뷰어 */}
-      {selectedFile && (
-        <div className="file-viewer-overlay" onClick={() => setSelectedFile(null)}>
-          <div className="file-viewer" onClick={(e) => e.stopPropagation()}>
-            <div className="file-viewer-header">
-              <div className="file-viewer-title">
-                <span className="file-icon">{getFileIcon(selectedFile.display_name || selectedFile.name)}</span>
-                <span>{selectedFile.display_name || selectedFile.name}</span>
-              </div>
-              <button className="close-button" onClick={() => setSelectedFile(null)}>
-                <X size={20} />
-              </button>
-            </div>
-            <div className="file-viewer-content">
-              {loadingContent ? (
-                <div className="file-loading">로딩 중...</div>
-              ) : analysisData ? (
-                // 분석 결과 표시
-                <div className="analysis-report">
-                  {analysisData.summary && (
-                    <div className="analysis-summary">
-                      <h3>분석 요약</h3>
-                      <p>{analysisData.summary}</p>
-                    </div>
-                  )}
-                  
-                  {analysisData.errors && analysisData.errors.length > 0 && (
-                    <div className="analysis-section errors">
-                      <h4>에러 ({analysisData.errors.length})</h4>
-                      {analysisData.errors.slice(0, 5).map((error, i) => (
-                        <div key={i} className="analysis-item">
-                          <strong>{error.message || error.title}</strong>
-                          {error.location && <p>위치: {error.location}</p>}
-                          {error.suggestion && <p>{error.suggestion}</p>}
-                        </div>
-                      ))}
-                      {analysisData.errors.length > 5 && <p>... 외 {analysisData.errors.length - 5}개</p>}
-                    </div>
-                  )}
-                  
-                  {analysisData.warnings && analysisData.warnings.length > 0 && (
-                    <div className="analysis-section warnings">
-                      <h4>경고 ({analysisData.warnings.length})</h4>
-                      {analysisData.warnings.slice(0, 3).map((warning, i) => (
-                        <div key={i} className="analysis-item">
-                          <strong>{warning.message || warning.title}</strong>
-                          {warning.location && <p>위치: {warning.location}</p>}
-                          {warning.suggestion && <p>{warning.suggestion}</p>}
-                        </div>
-                      ))}
-                      {analysisData.warnings.length > 3 && <p>... 외 {analysisData.warnings.length - 3}개</p>}
-                    </div>
-                  )}
-                  
-                  {analysisData.info && analysisData.info.length > 0 && (
-                    <div className="analysis-section info">
-                      <h4>정보 ({analysisData.info.length})</h4>
-                      {analysisData.info.slice(0, 3).map((item, i) => (
-                        <div key={i} className="analysis-item">
-                          <strong>{item.message || item.title}</strong>
-                          {item.location && <p>위치: {item.location}</p>}
-                        </div>
-                      ))}
-                      {analysisData.info.length > 3 && <p>... 외 {analysisData.info.length - 3}개</p>}
-                    </div>
-                  )}
-                </div>
-              ) : (
-                <pre>{fileContent}</pre>
-              )}
-            </div>
-          </div>
-        </div>
-      )}
     </div>
   );
 }

@@ -151,10 +151,16 @@ export default function CircuitAnalysisChatbot() {
     const files = [...uploadedFiles];
     setUploadedFiles([]);
 
-    // 🆕 회로 파일 ID 저장 부분 수정
+    // 🔧 수정: 회로 파일 ID 저장 부분 수정
     const circuitFileIds = files
-      .filter(f => f.hasAnalysis)  // 🆕 분석 결과가 있는 파일만
+      .filter(f => f.hasAnalysis)  // 분석 결과가 있는 파일만
       .map(f => f.id);
+
+    console.log('🔍 파일 분석 체크:', { 
+      files, 
+      circuitFileIds,
+      hasAnalysis: circuitFileIds.length > 0 
+    });
 
     // AI 응답 placeholder
     setMessages(prev => [...prev, {
@@ -162,7 +168,7 @@ export default function CircuitAnalysisChatbot() {
       sender: 'ai',
       isLoading: true,
       roomId: chatId,
-      hasAnalysis: circuitFileIds.length > 0,
+      hasAnalysis: circuitFileIds.length > 0,  // 🔧 분석이 있으면 true
       fileIds: circuitFileIds
     }]);
 
@@ -236,6 +242,9 @@ export default function CircuitAnalysisChatbot() {
           };
           setChatHistory(prev => [newChat, ...prev]);
           setShowChatHistory(true);
+        } else {
+          alert('채팅방 생성에 실패했습니다.');
+          return;
         }
       } catch (error) {
         console.error('자동 채팅방 생성 실패:', error);
@@ -243,114 +252,136 @@ export default function CircuitAnalysisChatbot() {
         return;
       }
     }
-    
+
     const input = document.createElement('input');
     input.type = 'file';
-    input.accept = '.txt,.pdf,.sch,.brd,.png,.jpg,.jpeg,.kicad_sch,.kicad_pcb';
-    input.multiple = true;  // 여러 파일 선택 허용
+    input.multiple = true;  // 🆕 다중 선택 허용 (최대 2개)
+    input.accept = '.sch,.brd,.kicad_sch,.kicad_pcb,.pdf,.png,.jpg,.jpeg,.svg';
+    
     input.onchange = async (e) => {
       const files = Array.from(e.target.files);
       
-      // 업로드 후 총 파일 수가 2개를 초과하면 차단
+      // 🆕 업로드 후 총 파일 수가 2개를 초과하면 차단
       if (uploadedFiles.length + files.length > 2) {
         alert('최대 2개의 파일(.kicad_sch + .kicad_pcb)까지 업로드할 수 있습니다.');
         return;
       }
       
-      if (files.length > 0 && chatId) {
-        try {
-          // 🆕 모든 파일을 한 번에 업로드 (SCH + PCB 병합 분석)
-          const response = await uploadFiles(chatId, files);
-          if (response.success) {
-            // 모든 파일을 uploadedFiles에 추가
-            const newFiles = files.map(file => ({
-              id: response.data.id,  // 병합 분석 결과 ID
-              name: file.name,
-              url: response.data.storage_url || '',
-              hasAnalysis: !!response.data.analysis
-            }));
-            setUploadedFiles(prev => [...prev, ...newFiles]);
+      try {
+        console.log('📤 업로드 시작:', files.map(f => f.name));
+        
+        // 🆕 모든 파일을 한 번에 업로드 (SCH + PCB 병합 분석)
+        const response = await uploadFiles(chatId, files);
+        
+        console.log('📥 업로드 응답:', response);
+        
+        if (response.success) {
+          // 🔧 수정: 분석 결과가 있는지 확인
+          const hasAnalysis = !!(response.data && response.data.analysis);
+          
+          console.log('✅ 업로드 성공 - 분석 여부:', hasAnalysis);
+          
+          // 모든 파일을 uploadedFiles에 추가
+          const newFiles = files.map(file => ({
+            id: response.data.id,
+            name: file.name,
+            url: response.data.storage_url || '',
+            hasAnalysis: hasAnalysis  // 🔧 분석 결과 여부 명확히 표시
+          }));
+          
+          setUploadedFiles(prev => [...prev, ...newFiles]);
+          
+          // 분석 결과가 있으면 데이터만 저장
+          if (hasAnalysis) {
+            console.log('📊 분석 결과 수신:', response.data.analysis);
             
-            // 분석 결과가 있으면 모달 표시
-            if (response.data.analysis) {
-              console.log('분석 결과 수신:', response.data.analysis);
-            }
+            const analysisResult = response.data.analysis;
+            
+            // 분석 데이터 저장
+            setAnalysisData(analysisResult);
+            
+            // 계층 구조 상태 업데이트 및 배너 표시 (1.5초 지연)
+            setTimeout(() => {
+              updateHierarchyState(analysisResult);
+            }, 1500);
           }
-        } catch (error) {
-          console.error('파일 업로드 실패:', error);
-          alert('파일 업로드에 실패했습니다.');
+        } else {
+          alert('파일 업로드에 실패했습니다: ' + (response.error || '알 수 없는 오류'));
         }
+      } catch (error) {
+        console.error('❌ 파일 업로드 에러:', error);
+        alert('파일 업로드에 실패했습니다.');
       }
     };
+    
     input.click();
   };
 
-  const handleKeyPress = (e) => {
-    if (e.key === 'Enter' && !e.shiftKey) {
-      e.preventDefault();
-      handleSendMessage();
+  // 🆕 수정: handleSelectChat - 자동으로 분석 리포트를 띄우지 않고 채팅방만 로드
+  const handleSelectChat = async (chatId) => {
+    setCurrentChatId(chatId);
+    setUploadedFiles([]);
+    setPendingHierarchy(null);
+    setAnalysisData(null);
+    setShowAnalysis(false);  // 🔧 자동으로 분석 뷰를 띄우지 않음
+    
+    try {
+      // 분석 결과 먼저 로드
+      const { getRoomAnalysis } = await import('../services/api');
+      const analysisResponse = await getRoomAnalysis(chatId);
+      const hasRoomAnalysis = analysisResponse.success && analysisResponse.data;
+      
+      if (hasRoomAnalysis) {
+        setAnalysisData(analysisResponse.data);
+        updateHierarchyState(analysisResponse.data);
+      }
+      
+      // 메시지 로드
+      const response = await getMessages(chatId);
+      if (response.success) {
+        const formattedMessages = response.data.map(msg => {
+          let content = msg.content;
+          
+          if (msg.role === 'user' && content.includes('[첨부된 파일]')) {
+            const parts = content.split('[첨부된 파일]');
+            const userText = parts[0].trim();
+            
+            const fileMatches = content.match(/- (.+?):/g);
+            if (fileMatches) {
+              const uniqueFiles = [...new Set(
+                fileMatches.map(match => 
+                  match.replace(/^- /, '').replace(/:.*$/, '').trim()
+                )
+              )];
+              
+              const fileNames = uniqueFiles.map(f => `\`${f}\``).join(', ');
+              content = userText ? `${userText}\n\n[파일] ${fileNames}` : `[파일] ${fileNames}`;
+            } else {
+              content = userText;
+            }
+          }
+          
+          // 🔧 수정: AI 메시지에 hasAnalysis와 fileIds 추가
+          const isAIMessage = msg.role === 'assistant';
+          const fileIds = msg.attached_file_ids || [];
+          
+          // 🔧 분석 결과가 있으면 AI 메시지에 표시
+          const messageHasAnalysis = isAIMessage && (fileIds.length > 0 || hasRoomAnalysis);
+          
+          return {
+            text: content,
+            sender: msg.role === 'user' ? 'user' : 'ai',
+            roomId: chatId,
+            hasAnalysis: messageHasAnalysis,
+            fileIds: fileIds
+          };
+        });
+        setMessages(formattedMessages);
+      }
+    } catch (error) {
+      console.error('메시지/분석 로드 실패:', error);
     }
   };
-
-  const handleSelectChat = async (chatId) => {
-      setCurrentChatId(chatId);
-      setUploadedFiles([]);  // 🆕 파일 목록 초기화
-      setPendingHierarchy(null);  // 🆕 계층 상태 초기화
-      setAnalysisData(null);  // 🆕 분석 데이터 초기화
-      setShowAnalysis(false);  // 🆕 분석 뷰 초기화
-      
-      try {
-        // 메시지 로드
-        const response = await getMessages(chatId);
-        if (response.success) {
-          const formattedMessages = response.data.map(msg => {
-            let content = msg.content;
-            
-            if (msg.role === 'user' && content.includes('[첨부된 파일]')) {
-              // 사용자 텍스트 추출
-              const parts = content.split('[첨부된 파일]');
-              const userText = parts[0].trim();
-              
-              // 파일명만 추출 (중복 방지)
-              const fileMatches = content.match(/- (.+?):/g);
-              if (fileMatches) {
-                // 중복 제거를 위해 Set 사용
-                const uniqueFiles = [...new Set(
-                  fileMatches.map(match => 
-                    match.replace(/^- /, '').replace(/:.*$/, '').trim()
-                  )
-                )];
-                
-                const fileNames = uniqueFiles.map(f => `\`${f}\``).join(', ');
-                content = userText ? `${userText}\n\n[파일] ${fileNames}` : `[파일] ${fileNames}`;
-              } else {
-                content = userText;
-              }
-            }
-            
-            return {
-              text: content,
-              sender: msg.role === 'user' ? 'user' : 'ai',
-              roomId: chatId,
-              hasAnalysis: msg.role === 'assistant' && msg.attached_file_ids && msg.attached_file_ids.length > 0,
-              fileIds: msg.attached_file_ids || []
-            };
-          });
-          setMessages(formattedMessages);
-        }
-
-        // 🆕 분석 결과 로드
-        const { getRoomAnalysis } = await import('../services/api');
-        const analysisResponse = await getRoomAnalysis(chatId);
-        if (analysisResponse.success && analysisResponse.data) {
-          setAnalysisData(analysisResponse.data);
-          setShowAnalysis(true);
-          updateHierarchyState(analysisResponse.data);
-        }
-      } catch (error) {
-        console.error('메시지/분석 로드 실패:', error);
-      }
-    };
 
   const handleDeleteChat = async (chatId) => {
     try {
@@ -361,37 +392,44 @@ export default function CircuitAnalysisChatbot() {
         setMessages([]);
       }
     } catch (error) {
-      console.error('채팅방 삭제 실패:', error);
+      console.error('채팅 삭제 실패:', error);
     }
   };
 
   const handleNewChat = async () => {
     try {
-      const response = await createChatRoom('', '');
-      
+      const response = await createChatRoom('새 채팅', '');
       if (response.success) {
+        const chatId = response.data.id;
+        setCurrentChatId(chatId);
+        
         const newChat = {
-          id: response.data.id,
+          id: chatId,
           title: '새 채팅',
           preview: '',
           createdAt: response.data.created_at,
           messages: []
         };
         
+        setChatHistory(prev => [newChat, ...prev]);
         setMessages([]);
         setUploadedFiles([]);
-        setCurrentChatId(newChat.id);
-        setPendingHierarchy(null);  // 🆕 계층 상태 초기화
-        setAnalysisData(null);  // 🆕 분석 데이터 초기화
-        setShowAnalysis(false);  // 🆕 분석 뷰 초기화
-        setChatHistory(prev => [newChat, ...prev]);
-        setShowChatHistory(true);
+        setPendingHierarchy(null);
+        setAnalysisData(null);
+        setShowAnalysis(false);
       }
     } catch (error) {
       console.error('새 채팅 생성 실패:', error);
     }
   };
-  
+
+  const handleKeyPress = (e) => {
+    if (e.key === 'Enter' && !e.shiftKey) {
+      e.preventDefault();
+      handleSendMessage();
+    }
+  };
+
   const handleDragEnter = (e) => {
     e.preventDefault();
     e.stopPropagation();
@@ -464,17 +502,20 @@ export default function CircuitAnalysisChatbot() {
       const response = await uploadFiles(chatId, files);
       
       if (response.success) {
+        // 🔧 수정: 분석 결과 확인
+        const hasAnalysis = !!(response.data && response.data.analysis);
+        
         // 모든 파일을 uploadedFiles에 추가
         const newFiles = files.map(file => ({
           id: response.data.id,
           name: file.name,
           url: response.data.storage_url || '',
-          hasAnalysis: !!response.data.analysis
+          hasAnalysis: hasAnalysis
         }));
         setUploadedFiles(prev => [...prev, ...newFiles]);
         
         // 분석 결과가 있으면 모달 표시
-        if (response.data.analysis) {
+        if (hasAnalysis) {
           console.log('분석 결과 수신:', response.data.analysis);
         }
       }
@@ -618,38 +659,104 @@ export default function CircuitAnalysisChatbot() {
       const files = Array.from(e.target.files || []);
       if (files.length === 0) return;
 
+      console.log('[DEBUG] 추가 시트 업로드 시작:', files.map(f => f.name));
       setUploadingMissing(true);
+      
+      // 사용자 메시지 추가 (업로드한 파일 표시)
+      const fileNames = files.map(f => `\`${f.name}\``).join(', ');
+      setMessages(prev => [...prev, {
+        text: `[파일] ${fileNames}`,
+        sender: 'user'
+      }]);
+      
+      // 업로드 중 메시지 표시
+      const uploadingMsg = {
+        text: `${files.length}개의 파일을 업로드하고 분석 중입니다...`,
+        sender: 'ai',
+        isLoading: true
+      };
+      setMessages(prev => [...prev, uploadingMsg]);
+      
       try {
         const res = await uploadHierarchicalSheets(currentChatId, files);
+        console.log('[DEBUG] uploadHierarchicalSheets 응답:', res);
+        
+        // 로딩 메시지 제거
+        setMessages(prev => prev.filter(msg => msg !== uploadingMsg));
+        
         if (!res || !res.success) {
+          console.error('[DEBUG] 업로드 실패:', res);
           alert(res?.message || res?.error || '추가 시트 업로드에 실패했습니다.');
           return;
         }
 
-        // 병합 분석이 완료되면 새 결과를 바로 보여줌
+        // 병합 분석이 완료되면 즉시 데이터 업데이트
         if (res.analysis) {
+          console.log('[DEBUG] 분석 결과 수신:', res.analysis);
+          
+          // 분석 데이터 즉시 업데이트 (기존 데이터 교체)
           setAnalysisData(res.analysis);
-          setShowAnalysis(true);
           updateHierarchyState(res.analysis);
-          // 🆕 분석 결과 저장
+          
+          // DB에 저장
           try {
             await saveRoomAnalysis(currentChatId, res.analysis);
           } catch (err) {
             console.warn('분석 결과 저장 실패:', err);
           }
+          
+          // 1단계: 병합 완료 메시지만 먼저 추가
+          setMessages(prev => [...prev, {
+            text: '추가 시트를 성공적으로 병합했습니다. 병합된 파일을 분석하고 있습니다...',
+            sender: 'ai',
+            roomId: currentChatId,
+            hasAnalysis: false,
+            fileIds: []
+          }]);
+          
+          // 2단계: 1.5초 후 분석 리포트 버튼이 있는 메시지로 교체
+          setTimeout(() => {
+            setMessages(prev => {
+              const newMessages = [...prev];
+              const lastMsg = newMessages[newMessages.length - 1];
+              if (lastMsg && lastMsg.sender === 'ai' && lastMsg.text.includes('병합했습니다')) {
+                lastMsg.text = '추가 시트를 성공적으로 병합했습니다. 병합된 파일 기반 분석 리포트를 확인하세요.';
+                lastMsg.hasAnalysis = true;
+              }
+              return newMessages;
+            });
+          }, 1500);
+          
+          console.log('[DEBUG] 병합 분석 완료 - analysisData 업데이트됨');
         } else if (res.missing_files) {
+          console.log('[DEBUG] 아직 부족한 파일:', res.missing_files);
           setPendingHierarchy((prev) => ({
             ...(prev || {}),
             missing_files: res.missing_files,
             message: res.message || (prev && prev.message) || '추가 시트가 더 필요합니다.',
           }));
+          
+          setMessages(prev => [...prev, {
+            text: `아직 부족한 파일이 있습니다: ${res.missing_files.join(', ')}`,
+            sender: 'ai'
+          }]);
         } else {
-          // 기본 성공 응답 (분석은 아직 없음)
-          alert(res.message || '추가 시트를 업로드했습니다. 분석을 곧 재시도합니다.');
+          console.log('[DEBUG] 기본 성공 응답');
+          setMessages(prev => [...prev, {
+            text: res.message || '추가 시트를 업로드했습니다.',
+            sender: 'ai'
+          }]);
         }
       } catch (error) {
-        console.error('추가 시트 업로드 실패:', error);
-        alert(error?.message || '추가 시트 업로드에 실패했습니다.');
+        console.error('[DEBUG] 추가 시트 업로드 실패:', error);
+        
+        // 로딩 메시지 제거
+        setMessages(prev => prev.filter(msg => msg !== uploadingMsg));
+        
+        setMessages(prev => [...prev, {
+          text: '추가 시트 업로드 중 오류가 발생했습니다.',
+          sender: 'ai'
+        }]);
       } finally {
         setUploadingMissing(false);
       }
@@ -728,11 +835,7 @@ export default function CircuitAnalysisChatbot() {
               onClick={() => setShowChatHistory(!showChatHistory)}
             >
               <span>HCA</span>
-              {showChatHistory ? (
-                <ChevronDown className="ml-auto" size={16} />
-              ) : (
-                <ChevronRight className="ml-auto" size={16} />
-              )}
+              {showChatHistory ? <ChevronDown size={16} /> : <ChevronRight size={16} />}
             </button>
             
             {showChatHistory && (
@@ -845,11 +948,11 @@ export default function CircuitAnalysisChatbot() {
                           {msg.text}
                         </ReactMarkdown>
                         
-                        {/* 🆕 분석 리포트 버튼 */}
+                        {/* 🔧 수정: 분석 리포트 버튼 조건 강화 */}
                         {msg.sender === 'ai' && msg.hasAnalysis && !msg.isLoading && (
                           <button 
                             className="analysis-report-btn"
-                            onClick={() => handleShowAnalysis(msg)}  // 🆕 전체 메시지 객체 전달
+                            onClick={() => handleShowAnalysis(msg)}
                           >
                             <FileText size={16} />
                             <span>분석 리포트 확인</span>
@@ -944,6 +1047,10 @@ export default function CircuitAnalysisChatbot() {
         <Storage 
           onSelectChat={handleSelectChat}
           onClose={() => setStorageOpen(false)}
+          onShowAnalysis={(analysisData) => {
+            setAnalysisData(analysisData);
+            setShowAnalysis(true);
+          }}
         />
       )}
 

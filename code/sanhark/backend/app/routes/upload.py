@@ -484,6 +484,38 @@ async def submit_hierarchical_sheets(
                 analysis_result = await merge_hierarchical_files(room_id, root_content, required_sheets)
                 print(f"[DEBUG] Merge analysis completed")
                 
+                # ✅ 핵심: 병합 결과를 DB에 저장
+                if analysis_result.get("success"):
+                    try:
+                        # room_id와 root 파일명으로 메인 파일 찾기
+                        file_response = supabase.table('uploaded_files')\
+                            .select('*')\
+                            .eq('room_id', room_id)\
+                            .eq('file_name', root_file)\
+                            .execute()
+                        
+                        if file_response.data:
+                            main_file_id = file_response.data[0]['id']
+                            
+                            # 병합된 분석 결과로 업데이트
+                            summary = analysis_result.get("summary", {})
+                            update_data = {
+                                'analysis_result': json.dumps(analysis_result, ensure_ascii=False),
+                                'has_errors': summary.get('error_count', 0) > 0,
+                                'error_count': summary.get('error_count', 0),
+                                'warning_count': summary.get('warning_count', 0),
+                                'critical_count': summary.get('critical_count', 0)
+                            }
+                            
+                            supabase.table('uploaded_files')\
+                                .update(update_data)\
+                                .eq('id', main_file_id)\
+                                .execute()
+                            
+                            print(f"✅ 병합 결과 DB 저장 완료 - file_id: {main_file_id}")
+                    except Exception as db_error:
+                        print(f"⚠️ DB 업데이트 실패 (분석 결과는 반환): {db_error}")
+                
                 return {
                     "success": True,
                     "message": "✅ 모든 계층 파일이 수집되었습니다. 통합 분석을 완료했습니다.",
