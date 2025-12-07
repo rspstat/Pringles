@@ -404,71 +404,117 @@ def format_analysis_for_ai(analysis_result: Dict[str, Any]) -> str:
     # 새로운 CircuitValidator 형식 지원
     if "summary" in analysis_result:
         summary = analysis_result.get("summary", {})
+        validation = analysis_result.get("validation", {})
         
         output = []
         output.append("=== 회로 파일 자동 분석 결과 ===\n")
         
         # 기본 정보
-        output.append(f"분석 소스: {summary.get('source', 'unknown')}")
-        output.append(f"전체 상태: {summary.get('overall_status', 'unknown')}")
-        output.append(f"심각도: {'🔴 심각' if summary.get('has_critical') else '🟡 경고' if summary.get('total_warnings', 0) > 0 else '🟢 정상'}\n")
+        file_info = analysis_result.get("file_info", {})
+        output.append(f"파일명: {file_info.get('filename', 'unknown')}")
+        output.append(f"파일 타입: {summary.get('file_type', 'unknown')}")
+        
+        # validation에서 실제 에러/경고 추출
+        val_errors = validation.get("errors", [])
+        val_warnings = validation.get("warnings", [])
+        logical_errors = validation.get("logical_errors", {})
+        structural_errors = validation.get("structural_errors", {})
+        
+        output.append(f"심각도: {'🔴 심각' if val_errors else '🟡 경고' if val_warnings else '🟢 정상'}\n")
         
         # 통계 요약
         output.append(f"--- 문제 요약 ---")
-        output.append(f"Critical 문제: {summary.get('total_critical', 0)}개")
-        output.append(f"Errors: {summary.get('total_errors', summary.get('error_count', 0))}개")
-        output.append(f"Warnings: {summary.get('total_warnings', summary.get('warning_count', 0))}개")
-        output.append(f"Info: {summary.get('total_info', summary.get('info_count', 0))}개")
-        output.append(f"총 문제: {summary.get('total_issues', 0)}개\n")
+        output.append(f"Errors: {len(val_errors)}개")
+        output.append(f"Warnings: {len(val_warnings)}개")
         
-        # Errors (최대 5개)
-        errors = analysis_result.get("errors", [])
-        if errors:
-            output.append(f"--- 🚨 주요 오류 ---")
-            for i, error in enumerate(errors[:5], 1):
-                output.append(f"{i}. [{error.get('severity', 'unknown')}] {error.get('title', '')}")
+        # 논리적/구조적 오류 개수 계산
+        logical_count = sum(len(items) for items in logical_errors.values() if isinstance(items, list))
+        structural_count = sum(len(items) for items in structural_errors.values() if isinstance(items, list))
+        output.append(f"논리적 오류: {logical_count}개")
+        output.append(f"구조적 오류: {structural_count}개")
+        output.append(f"총 문제: {len(val_errors) + len(val_warnings)}개\n")
+        
+        # 논리적 오류 상세 (KiCad ERC)
+        if logical_errors:
+            output.append(f"--- 🔴 논리적 오류 (KiCad ERC 검증) ---")
+            for category, items in logical_errors.items():
+                if items and isinstance(items, list):
+                    for item in items[:3]:  # 각 카테고리당 최대 3개
+                        if isinstance(item, dict):
+                            output.append(f"• [{category}] {item.get('title', item.get('message', 'N/A'))}")
+                            if item.get('location'):
+                                output.append(f"  위치: {item.get('location')}")
+                            if item.get('message'):
+                                output.append(f"  문제: {item.get('message')}")
+                            if item.get('suggestion'):
+                                output.append(f"  해결: {item.get('suggestion')}")
+                            output.append("")
+            output.append("")
+        
+        # 구조적 오류 상세 (IPC 표준)
+        if structural_errors:
+            output.append(f"--- 🟡 구조적 오류 (IPC 표준 기반) ---")
+            for category, items in structural_errors.items():
+                if items and isinstance(items, list):
+                    for item in items[:3]:  # 각 카테고리당 최대 3개
+                        if isinstance(item, dict):
+                            output.append(f"• [{category}] {item.get('title', item.get('message', 'N/A'))}")
+                            if item.get('location'):
+                                output.append(f"  위치: {item.get('location')}")
+                            if item.get('message'):
+                                output.append(f"  문제: {item.get('message')}")
+                            if item.get('suggestion'):
+                                output.append(f"  해결: {item.get('suggestion')}")
+                            output.append("")
+            output.append("")
+        
+        # Errors (통합된 에러 목록, 최대 5개)
+        if val_errors:
+            output.append(f"--- 🚨 통합 오류 목록 ---")
+            for i, error in enumerate(val_errors[:5], 1):
+                output.append(f"{i}. [{error.get('severity', 'error')}] {error.get('title', '')}")
                 output.append(f"   위치: {error.get('location', 'N/A')}")
                 output.append(f"   문제: {error.get('message', '')}")
-                output.append(f"   해결: {error.get('suggestion', '')}")
+                if error.get('suggestion'):
+                    output.append(f"   해결: {error.get('suggestion', '')}")
                 output.append("")
-            if len(errors) > 5:
-                output.append(f"... 외 {len(errors) - 5}개 오류\n")
+            if len(val_errors) > 5:
+                output.append(f"... 외 {len(val_errors) - 5}개 오류\n")
         
-        # Warnings (최대 3개)
-        warnings = analysis_result.get("warnings", [])
-        if warnings:
+        # Warnings (최대 5개)
+        if val_warnings:
             output.append(f"--- ⚠️ 주요 경고 ---")
-            for i, warning in enumerate(warnings[:3], 1):
-                output.append(f"{i}. [{warning.get('severity', 'unknown')}] {warning.get('title', '')}")
-                output.append(f"   {warning.get('message', '')}")
+            for i, warning in enumerate(val_warnings[:5], 1):
+                output.append(f"{i}. [{warning.get('severity', 'warning')}] {warning.get('title', '')}")
+                output.append(f"   위치: {warning.get('location', 'N/A')}")
+                output.append(f"   문제: {warning.get('message', '')}")
+                if warning.get('suggestion'):
+                    output.append(f"   해결: {warning.get('suggestion', '')}")
                 output.append("")
-            if len(warnings) > 3:
-                output.append(f"... 외 {len(warnings) - 3}개 경고\n")
+            if len(val_warnings) > 5:
+                output.append(f"... 외 {len(val_warnings) - 5}개 경고\n")
         
-        # 상세 분류 (있으면)
-        logical_errors = analysis_result.get("logical_errors", {})
-        structural_errors = analysis_result.get("structural_errors", {})
-        
-        if logical_errors or structural_errors:
-            output.append(f"--- 📋 상세 분류 ---")
-            for category, items in logical_errors.items():
-                if items:
-                    output.append(f"논리적 오류 - {category}: {len(items)}개")
-            for category, items in structural_errors.items():
-                if items:
-                    output.append(f"구조적 오류 - {category}: {len(items)}개")
+        # BOM 정보
+        bom = analysis_result.get("bom", {})
+        if bom and bom.get("items"):
+            output.append(f"--- 📋 BOM (부품 목록) ---")
+            output.append(f"총 부품 종류: {bom.get('total_unique', 0)}개")
+            output.append(f"총 부품 수량: {bom.get('total_quantity', 0)}개")
+            items = bom.get("items", [])[:5]
+            if items:
+                output.append("\n주요 부품:")
+                for item in items:
+                    output.append(f"  - {item.get('designators', 'N/A')}: {item.get('value', 'N/A')} ({item.get('package', 'N/A')}) x{item.get('quantity', 1)}")
             output.append("")
         
         # 종합 평가
-        if summary.get('has_critical'):
-            output.append(f"--- 종합 평가 ---")
-            output.append(f"🚨 심각한 문제가 발견되었습니다. 수정이 필요합니다.")
-        elif summary.get('total_warnings', 0) > 0:
-            output.append(f"--- 종합 평가 ---")
-            output.append(f"⚠️ 경고가 있습니다. 검토 권장합니다.")
+        output.append(f"--- 종합 평가 ---")
+        if val_errors:
+            output.append(f"🚨 {len(val_errors)}개의 오류가 발견되었습니다. 수정이 필요합니다.")
+        elif val_warnings:
+            output.append(f"⚠️ {len(val_warnings)}개의 경고가 있습니다. 검토를 권장합니다.")
         else:
-            output.append(f"--- 종합 평가 ---")
-            output.append(f"✅ 문제 없음")
+            output.append(f"✅ 회로 설계가 우수합니다!")
         
         return "\n".join(output)
     

@@ -164,13 +164,24 @@ async def send_message_stream(request: ChatRequest):
                     try:
                         analysis_data = json.loads(analysis_json) if isinstance(analysis_json, str) else analysis_json
                         
+                        # 디버깅: 분석 데이터 구조 확인
+                        print(f"[DEBUG] analysis_data keys: {list(analysis_data.keys()) if isinstance(analysis_data, dict) else 'not a dict'}")
+                        if isinstance(analysis_data, dict) and 'validation' in analysis_data:
+                            val = analysis_data['validation']
+                            print(f"[DEBUG] validation keys: {list(val.keys())}")
+                            print(f"[DEBUG] validation.errors count: {len(val.get('errors', []))}")
+                            print(f"[DEBUG] validation.warnings count: {len(val.get('warnings', []))}")
+                        
                         # 분석 결과를 AI용 텍스트로 포맷팅
                         from app.services.circuit_analyzer import format_analysis_for_ai
                         analysis_text = format_analysis_for_ai(analysis_data)
                         analysis_summary += f"\n\n{analysis_text}\n"
                         print(f"📊 분석 결과 추가됨: {file_record.get('file_name')}")
+                        print(f"[DEBUG] Formatted text length: {len(analysis_text)}")
                     except Exception as e:
                         print(f"분석 결과 파싱 오류: {e}")
+                        import traceback
+                        traceback.print_exc()
         
         # URL 패턴 추출 및 파일 내용 읽기
         urls = re.findall(r'https?://[^\s]+', request.message)
@@ -220,7 +231,39 @@ async def send_message_stream(request: ChatRequest):
                 print(f"파일 읽기 실패: {e}")
 
     # 🆕 분석 결과를 메시지에 추가
-    if analysis_summary:
+    is_analysis_report = bool(analysis_summary)
+    
+    # 파일만 첨부하고 메시지가 비어있으면 분석 요약을 포함한 메시지 반환
+    user_message_only = request.message.replace("[첨부된 파일]", "").strip()
+    # URL 패턴도 제거하여 실제 사용자 메시지만 확인
+    user_message_only = re.sub(r'https?://[^\s]+', '', user_message_only).strip()
+    user_message_only = re.sub(r'-\s*\w+\.\w+:', '', user_message_only).strip()  # "- filename:" 패턴 제거
+    
+    if is_analysis_report and not user_message_only:
+        # 파일만 첨부하고 질문이 없는 경우 - 간단한 안내만 표시하되 분석 요약은 DB에 저장
+        print(f"[INFO] 파일만 첨부됨 - 분석 요약은 숨김 처리")
+        
+        async def stream_fixed_response():
+            # 사용자에게는 간단한 안내만 표시
+            user_visible_response = "회로 파일이 성공적으로 분석되었습니다.\n\n분석 리포트를 확인하시고, 궁금한 점이 있으시면 언제든지 질문해주세요!"
+            yield f"data: {json.dumps({'text': user_visible_response})}\n\n"
+            
+            # DB에는 분석 요약을 포함하여 저장 (이후 대화에서 AI가 참조 가능)
+            # 사용자 메시지는 보이는 내용만, AI 메시지는 분석 요약 포함
+            ai_msg = {
+                "room_id": request.room_id,
+                "role": "assistant",
+                "content": f"[내부 참조용 - 분석 요약]\n{analysis_summary}\n\n{user_visible_response}",
+                "attached_file_ids": attached_file_ids
+            }
+            supabase.table("chat_messages").insert(ai_msg).execute()
+            yield f"data: {json.dumps({'done': True})}\n\n"
+        
+        return StreamingResponse(stream_fixed_response(), media_type="text/event-stream")
+    
+    # 일반 질문이 있는 경우 - AI 호출
+    # 분석 요약이 있으면 프롬프트에 추가 (대화 기록에도 이미 포함되어 있음)
+    if analysis_summary and user_message_only:
         message_with_content = analysis_summary + "\n\n사용자 질문: " + message_with_content
 
     print(f"AI에게 전달되는 메시지: {message_with_content[:500]}")
@@ -229,16 +272,16 @@ async def send_message_stream(request: ChatRequest):
     async def stream_response():
         full_response = ""
         try:
-            async for chunk in get_ai_response_stream(message_with_content, conversation_history):
+            async for chunk in get_ai_response_stream(message_with_content, conversation_history, is_analysis_report):
                 full_response += chunk
                 yield f"data: {json.dumps({'text': chunk})}\n\n"
         except Exception as e:
             print(f"❌ Gemini API 오류: {e}")
             # API 키가 없으면 분석 결과만 반환
-            if analysis_summary:
-                full_response = f"[분석 결과]\n{analysis_summary}\n\n💡 AI 응답을 위해서는 Gemini API 키가 필요합니다.\n환경 변수 'GOOGLE_API_KEY'를 설정해주세요."
+            if is_analysis_report:
+                full_response = "분석된 리포트입니다."
             else:
-                full_response = "응답 생성 중 오류가 발생했습니다. Gemini API 키를 확인해주세요."
+                full_response = "응답 생성 중 오류가 발생했습니다."
             yield f"data: {json.dumps({'text': full_response})}\n\n"
         
         # 완료 후 DB에 저장

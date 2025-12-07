@@ -342,6 +342,15 @@ export default function CircuitAnalysisChatbot() {
         const formattedMessages = response.data.map(msg => {
           let content = msg.content;
           
+          // 🔧 AI 메시지에서 내부 참조용 텍스트 제거
+          if (msg.role === 'assistant' && content.includes('[내부 참조용 - 분석 요약]')) {
+            // 내부 참조용 부분과 그 이후 실제 사용자에게 보여줄 메시지 분리
+            const parts = content.split(/\n\n(?=회로 파일이 성공적으로 분석되었습니다)/);
+            if (parts.length > 1) {
+              content = parts[parts.length - 1]; // 마지막 부분만 (사용자에게 보여줄 메시지)
+            }
+          }
+          
           if (msg.role === 'user' && content.includes('[첨부된 파일]')) {
             const parts = content.split('[첨부된 파일]');
             const userText = parts[0].trim();

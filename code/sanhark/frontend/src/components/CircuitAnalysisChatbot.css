@@ -51,7 +51,27 @@
 .sidebar-menu {
   flex: 1;
   overflow-y: auto;
+  overflow-x: hidden;
   padding: 12px;
+  min-height: 0; /* flex 컨테이너에서 스크롤 활성화 */
+}
+
+/* 스크롤바 스타일 */
+.sidebar-menu::-webkit-scrollbar {
+  width: 6px;
+}
+
+.sidebar-menu::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.sidebar-menu::-webkit-scrollbar-thumb {
+  background: #3f3f46;
+  border-radius: 3px;
+}
+
+.sidebar-menu::-webkit-scrollbar-thumb:hover {
+  background: #52525b;
 }
 
 .menu-item {
@@ -424,9 +444,28 @@
 /* 채팅 히스토리 컨테이너 */
 .chat-history-container {
   margin-top: 8px;
-  max-height: 400px;
-  overflow: hidden;
+  max-height: 500px;
+  overflow-y: auto;
+  overflow-x: hidden;
   animation: slideDown 0.2s ease-out;
+}
+
+/* 채팅 히스토리 스크롤바 스타일 */
+.chat-history-container::-webkit-scrollbar {
+  width: 6px;
+}
+
+.chat-history-container::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.chat-history-container::-webkit-scrollbar-thumb {
+  background: #3f3f46;
+  border-radius: 3px;
+}
+
+.chat-history-container::-webkit-scrollbar-thumb:hover {
+  background: #52525b;
 }
 
 @keyframes slideDown {
@@ -435,7 +474,7 @@
     opacity: 0;
   }
   to {
-    max-height: 400px;
+    max-height: 500px;
     opacity: 1;
   }
 }
