@@ -30,7 +30,7 @@
 
 <br/>
 
-## Activation(백/프론트 각각 그대로 터미널에 복붙, sanhark/ 에서 실행)
+## Activation
 back:
 ```
 cd backend
